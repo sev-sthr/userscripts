@@ -10,3 +10,4 @@ Scripts live in [`src`](src) with no build step and can be installed directly fr
 
 - [`agh-auto-refresh.user.js`](src/agh-auto-refresh.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/agh-auto-refresh.user.js)) - Auto-refresh query logs and dashboard stats in AdGuard Home.
 - [`youtube-prefer-vp9-1080p.user.js`](src/youtube-prefer-vp9-1080p.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/youtube-prefer-vp9-1080p.user.js)) - Select up to 1080p on YouTube and prefer VP9, falling back to H.264 then AV1.
+- [`youtube-transcript-shortcuts.user.js`](src/youtube-transcript-shortcuts.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/youtube-transcript-shortcuts.user.js)) - Keyboard shortcuts to toggle and copy YouTube video transcripts.
