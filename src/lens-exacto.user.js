@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lens Exacto
 // @version      0.1.0
-// @description  Auto-switch Lens to Exact matches, default SafeSearch to Off, and dim likely duplicate mirrors.
+// @description  Auto-switch Lens to full-picture Exact matches, default SafeSearch to Off, and dim likely duplicate mirrors.
 // @match        https://www.google.tld/search*
 // @run-at       document-idle
 // @grant        none
@@ -24,6 +24,11 @@
     "__d fbclid gclid hl lang language lng locale msclkid ref ref_src ref_url source tl",
   );
   const EXTERNAL_RE = /^https?:\/\/(?!([^/]+\.)?google\.)/i;
+  const FULL_BOX = [
+    0x0a, 0x16, 0x0d, 0, 0, 0, 0x3f, 0x15, 0, 0, 0, 0x3f, 0x1d, 0, 0, 0x80, 0x3f, 0x25, 0, 0, 0x80,
+    0x3f, 0x30, 1,
+  ];
+  const FULL_ZOOM = [0x25, 0, 0, 0x80, 0x3f];
   const mem = new Map();
 
   let lastSession = "";
@@ -59,7 +64,149 @@
     }
   }
 
-  function pollFor(sessionId, find, onFound) {
+  function readVarint(buf, pos) {
+    let val = 0;
+    let shift = 0;
+    while (pos < buf.length) {
+      const b = buf[pos++];
+      val += (b & 0x7f) * 2 ** shift;
+      if (!(b & 0x80)) {
+        return [val, pos];
+      }
+      shift += 7;
+    }
+    return null;
+  }
+
+  function writeVarint(n) {
+    const out = [];
+    let v = n >>> 0;
+    while (v >= 0x80) {
+      out.push((v & 0x7f) | 0x80);
+      v >>>= 7;
+    }
+    out.push(v);
+    return out;
+  }
+
+  function parseProto(buf) {
+    const fields = [];
+    let pos = 0;
+    while (pos < buf.length) {
+      const tag = readVarint(buf, pos);
+      if (!tag) {
+        return null;
+      }
+      const [t, start] = tag;
+      const num = Math.floor(t / 8);
+      const wire = t & 7;
+      if (wire === 0) {
+        const v = readVarint(buf, start);
+        if (!v) {
+          return null;
+        }
+        fields.push({ num, wire, val: v[0], raw: buf.slice(pos, v[1]) });
+        pos = v[1];
+      } else if (wire === 1 || wire === 5) {
+        const end = start + (wire === 1 ? 8 : 4);
+        if (end > buf.length) {
+          return null;
+        }
+        fields.push({ num, wire, raw: buf.slice(pos, end) });
+        pos = end;
+      } else if (wire === 2) {
+        const len = readVarint(buf, start);
+        if (!len || len[1] + len[0] > buf.length) {
+          return null;
+        }
+        const end = len[1] + len[0];
+        fields.push({ num, wire, bytes: buf.slice(len[1], end), raw: buf.slice(pos, end) });
+        pos = end;
+      } else {
+        return null;
+      }
+    }
+    return fields;
+  }
+
+  function fullPictureVsint(vsint, vsdim) {
+    if (!vsint) {
+      return null;
+    }
+    let bytes;
+    try {
+      const b64 = vsint.replaceAll("-", "+").replaceAll("_", "/");
+      const raw = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+      bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    } catch {
+      return null;
+    }
+    const fields = parseProto(bytes);
+    if (!fields) {
+      return null;
+    }
+    const typeField = fields.find((f) => f.num === 1 && f.wire === 0);
+    if (typeField && typeField.val !== 2) {
+      return null;
+    }
+
+    const out = [0x08, 0x04];
+    let hasZoomedCrop = false;
+    for (const f of fields) {
+      if (f.num === 1) {
+        continue;
+      }
+      if (f.num === 7 && f.wire === 2) {
+        const sub = parseProto(f.bytes);
+        if (!sub) {
+          return null;
+        }
+        hasZoomedCrop = true;
+        const crop = [...FULL_BOX];
+        for (const sf of sub) {
+          if (sf.num !== 1 && sf.num !== 4) {
+            crop.push(...sf.raw);
+          }
+        }
+        crop.push(...FULL_ZOOM);
+        out.push(0x3a, ...writeVarint(crop.length), ...crop);
+      } else {
+        out.push(...f.raw);
+      }
+    }
+    if (!hasZoomedCrop) {
+      const crop = [...FULL_BOX];
+      const [w, h] = (vsdim || "").split(",").map(Number);
+      if (w > 0 && h > 0) {
+        crop.push(0x10, ...writeVarint(w), 0x18, ...writeVarint(h));
+      }
+      crop.push(...FULL_ZOOM);
+      out.push(0x3a, ...writeVarint(crop.length), ...crop);
+    }
+
+    let bin = "";
+    for (const b of out) {
+      bin += String.fromCharCode(b);
+    }
+    return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  }
+
+  function fullPictureUrl(raw) {
+    let u;
+    try {
+      u = new URL(raw, location.href);
+    } catch {
+      return null;
+    }
+    const patched = fullPictureVsint(u.searchParams.get("vsint"), u.searchParams.get("vsdim"));
+    if (!patched) {
+      return null;
+    }
+    u.searchParams.set("vsint", patched);
+    return u.toString();
+  }
+
+  function pollFor(sessionId, find, onFound, onTimeout) {
     const stop = () => {
       clearInterval(id);
       clearTimeout(timeout);
@@ -67,28 +214,48 @@
     const tick = () => {
       if (lensSessionId() !== sessionId) {
         stop();
-        return;
+        return false;
       }
       const match = find();
       if (match) {
         stop();
         onFound(match);
+        return true;
       }
+      return false;
     };
     const id = setInterval(tick, 150);
-    const timeout = setTimeout(stop, 5000);
-    tick();
+    const timeout = setTimeout(() => {
+      stop();
+      if (lensSessionId() === sessionId) {
+        onTimeout?.();
+      }
+    }, 3000);
+    return tick();
   }
 
-  function switchToExactOnce(sessionId) {
-    if (new URLSearchParams(location.search).get("udm") === "48") {
+  function applyFullPictureOnce(sessionId) {
+    if (getStore("lens-full-picture") === sessionId) {
+      return false;
+    }
+    const target = fullPictureUrl(location.href);
+    setStore("lens-full-picture", sessionId);
+    if (target) {
+      location.replace(target);
+      return true;
+    }
+    return false;
+  }
+
+  function switchToExactAndFullOnce(sessionId) {
+    const onExact = new URLSearchParams(location.search).get("udm") === "48";
+    if (onExact) {
       setStore("lens-exact-switched", sessionId);
-      return;
     }
-    if (getStore("lens-exact-switched") === sessionId) {
-      return;
+    if (onExact || getStore("lens-exact-switched") === sessionId) {
+      return applyFullPictureOnce(sessionId);
     }
-    pollFor(
+    return pollFor(
       sessionId,
       () =>
         Array.from(document.querySelectorAll("a")).find((a) => {
@@ -102,7 +269,19 @@
         }),
       (tab) => {
         setStore("lens-exact-switched", sessionId);
-        tab.click();
+        const target =
+          getStore("lens-full-picture") !== sessionId && tab.href.includes("udm=48")
+            ? fullPictureUrl(tab.href)
+            : null;
+        if (target) {
+          setStore("lens-full-picture", sessionId);
+          location.replace(target);
+        } else {
+          tab.click();
+        }
+      },
+      () => {
+        applyFullPictureOnce(sessionId);
       },
     );
   }
@@ -274,6 +453,14 @@
       return;
     }
 
+    if (sessionId !== lastSession) {
+      lastSession = sessionId;
+      if (switchToExactAndFullOnce(sessionId)) {
+        return;
+      }
+      defaultSafeSearchOffOnce(sessionId);
+    }
+
     if (!document.getElementById("lens-exact-dimmer-styles")) {
       const style = document.createElement("style");
       style.id = "lens-exact-dimmer-styles";
@@ -286,12 +473,6 @@
       observer.observe(document.body, { childList: true, subtree: true });
     }
     scheduleDim();
-
-    if (sessionId !== lastSession) {
-      lastSession = sessionId;
-      switchToExactOnce(sessionId);
-      defaultSafeSearchOffOnce(sessionId);
-    }
   }
 
   window.addEventListener("popstate", checkAndRun);
