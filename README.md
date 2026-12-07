@@ -9,6 +9,7 @@ Most scripts are tuned for my own setup, so you may want to adjust defaults or a
 Scripts live in [`src`](src) with no build step and can be installed directly from here:
 
 - [`agh-auto-refresh.user.js`](src/agh-auto-refresh.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/agh-auto-refresh.user.js)) - Auto-refresh query logs and dashboard stats in AdGuard Home.
+- [`leave-my-binds-alone.user.js`](src/leave-my-binds-alone.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/leave-my-binds-alone.user.js)) - Prevent sites from hijacking browser shortcuts and two-finger back/forward trackpad gestures.
 - [`lens-exacto.user.js`](src/lens-exacto.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/lens-exacto.user.js)) - Auto-switch Google Lens to full-picture Exact matches, default SafeSearch to Off, and dim duplicate language/region mirrors.
 - [`media-quick-actions.user.js`](src/media-quick-actions.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/media-quick-actions.user.js)) - Instant keybinds to save (`S`), view in a new tab (`V`), or Google Lens search (`G`) hovered full-resolution images (via Image Max URL) and video frames.
 - [`youtube-prefer-vp9-1080p.user.js`](src/youtube-prefer-vp9-1080p.user.js) ([install](https://raw.githubusercontent.com/sev-sthr/userscripts/main/src/youtube-prefer-vp9-1080p.user.js)) - Select up to 1080p on YouTube and prefer VP9, falling back to H.264 then AV1.
