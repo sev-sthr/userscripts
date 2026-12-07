@@ -15,5 +15,11 @@ export default defineConfig({
         "no-console": "off",
       },
     },
+    {
+      files: ["src/media-quick-actions.user.js"],
+      globals: {
+        $$IMU_EXPORT$$: "readonly",
+      },
+    },
   ],
 });
