@@ -1,0 +1,28 @@
+{
+  "name": "userscripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "pnpm fmt && pnpm lint:fix",
+    "fmt": "oxfmt",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "deploy": "node scripts/deploy.js"
+  },
+  "devDependencies": {
+    "@sev-sthr/oxlint-config": "github:sev-sthr/oxlint-config",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

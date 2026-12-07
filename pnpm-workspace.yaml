@@ -1,0 +1,2 @@
+allowBuilds:
+  "@sev-sthr/oxlint-config@git+https://github.com/sev-sthr/oxlint-config.git": true
