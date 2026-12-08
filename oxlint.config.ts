@@ -7,10 +7,10 @@ export default defineConfig({
     greasemonkey: true,
   },
   extends: [lint],
-  ignorePatterns: [...lint.ignorePatterns, ".tmp/**", "data/**"],
+  ignorePatterns: [...lint.ignorePatterns, "data/**", "lib/*.min.js"],
   overrides: [
     {
-      files: ["scripts/**"],
+      files: ["scripts/**", "lib/build/**"],
       rules: {
         "no-console": "off",
       },
@@ -19,6 +19,13 @@ export default defineConfig({
       files: ["src/media-quick-actions.user.js"],
       globals: {
         $$IMU_EXPORT$$: "readonly",
+      },
+    },
+    {
+      files: ["src/youtube-native-download.user.js"],
+      globals: {
+        GoogleVideoSabr: "readonly",
+        Mediabunny: "readonly",
       },
     },
   ],

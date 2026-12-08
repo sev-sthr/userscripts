@@ -14,7 +14,11 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
-const SRC_DIR = path.resolve(import.meta.dirname, "..", "src");
+const ROOT_DIR = path.resolve(import.meta.dirname, "..");
+const SRC_DIR = path.join(ROOT_DIR, "src");
+const LIB_DIR = path.join(ROOT_DIR, "lib");
+const RAW_LIB_REQUIRE_RE =
+  /^(\/\/\s*@require\s+)https:\/\/raw\.githubusercontent\.com\/sev-sthr\/userscripts\/main\/(lib\/[^\s]+)$/gm;
 const CDP_BASE = `http://127.0.0.1:${process.env.CDP_PORT || 9222}`;
 const BLANKET_PATTERN =
   /^(?:\*(?:\/\*)*|<all_urls>|(?:https?\*?|\*):\/\/\*(?:\/\*)?)$/i;
@@ -115,9 +119,27 @@ function resolveTargets(queries) {
 
 async function startDistServer() {
   const server = http.createServer((req, res) => {
-    const name = path.basename(
-      new URL(req.url ?? "/", "http://127.0.0.1").pathname
-    );
+    const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    if (pathname.startsWith("/lib/")) {
+      const name = path.basename(pathname);
+      const filePath = path.join(LIB_DIR, name);
+      if (
+        !name.endsWith(".js") ||
+        !fs.existsSync(filePath) ||
+        !fs.statSync(filePath).isFile()
+      ) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Content-Type": "text/javascript; charset=utf-8",
+      });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+
+    const name = path.basename(pathname);
     const filePath = path.join(SRC_DIR, name);
     if (
       !name.endsWith(".user.js") ||
@@ -127,11 +149,15 @@ async function startDistServer() {
       res.writeHead(404).end("Not found");
       return;
     }
+    const { port } = server.address();
+    const content = fs
+      .readFileSync(filePath, "utf8")
+      .replaceAll(RAW_LIB_REQUIRE_RE, `$1http://127.0.0.1:${port}/$2`);
     res.writeHead(200, {
       "Cache-Control": "no-cache, no-store, must-revalidate",
       "Content-Type": "text/javascript; charset=utf-8",
     });
-    fs.createReadStream(filePath).pipe(res);
+    res.end(content);
   });
   await once(server.listen(0, "127.0.0.1"), "listening");
   return { port: server.address().port, server };

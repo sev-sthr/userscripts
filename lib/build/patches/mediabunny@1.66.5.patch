@@ -1,0 +1,132 @@
+diff --git a/dist/modules/src/codec.js b/dist/modules/src/codec.js
+index 5658bdfe68d8bf0b23a573021c61547470159bd9..7ecb2222284408a4a442ff84ff97579d3405f9fb 100644
+--- a/dist/modules/src/codec.js
++++ b/dist/modules/src/codec.js
+@@ -76,6 +76,7 @@ export const AUDIO_CODECS = [
+  */
+ export const SUBTITLE_CODECS = [
+     'webvtt',
++    'tx3g', // ytd patch: MPEG-4 Part 17 timed text, mp4 mov_text embedding
+ ]; // TODO add the rest
+ export const AUDIO_CODECS_WITH_DELTA_PACKETS = ['truehd'];
+ // https://en.wikipedia.org/wiki/Advanced_Video_Coding
+diff --git a/dist/modules/src/isobmff/isobmff-boxes.js b/dist/modules/src/isobmff/isobmff-boxes.js
+index 7200ad89cde14185e47928417526635419d28f55..5aabbfa7e5fb38f846f70400e1b11c739df41af5 100644
+--- a/dist/modules/src/isobmff/isobmff-boxes.js
++++ b/dist/modules/src/isobmff/isobmff-boxes.js
+@@ -435,7 +435,7 @@ export const tkhd = (trackData, creationTime) => {
+ /** Media Box: Describes and define a track's media type and sample data. */
+ export const mdia = (trackData, creationTime) => box('mdia', undefined, [
+     mdhd(trackData, creationTime),
+-    hdlr(true, TRACK_TYPE_TO_COMPONENT_SUBTYPE[trackData.type], TRACK_TYPE_TO_HANDLER_NAME[trackData.type], undefined, trackData.muxer.isQuickTime),
++    hdlr(true, trackData.type === 'subtitle' && trackData.track.source._codec === 'tx3g' ? 'sbtl' : TRACK_TYPE_TO_COMPONENT_SUBTYPE[trackData.type], TRACK_TYPE_TO_HANDLER_NAME[trackData.type], undefined, trackData.muxer.isQuickTime),
+     minf(trackData),
+ ]);
+ /** Media Header Box: Specifies the characteristics of a media, including timescale and duration. */
+@@ -1039,13 +1039,32 @@ const dmlp = (trackData) => {
+         u32(0), // Reserved
+     ]);
+ };
+-export const subtitleSampleDescription = (compressionType, trackData) => box(compressionType, [
+-    Array(6).fill(0), // Reserved
+-    u16(1), // Data reference index
+-], [
+-    SUBTITLE_CODEC_TO_CONFIGURATION_BOX[trackData.track.source._codec](trackData),
+-    btrt(trackData),
+-]);
++export const subtitleSampleDescription = (compressionType, trackData) => trackData.track.source._codec === 'tx3g'
++    // ytd patch: tx3g sample entry per ISO 14496-17; description fields live
++    // directly in the sample entry, font table as a child box
++    ? box('tx3g', [
++        Array(6).fill(0), // Reserved
++        u16(1), // Data reference index
++        u32(0), // Display flags
++        u8(1), u8(255), // Justification (horizontal, vertical)
++        u8(0), u8(0), u8(0), u8(255), // Background color
++        u16(0), u16(0), u16(0), u16(0), // Box record
++        u16(0), u16(0), // Style record: start/end char
++        u16(1), u8(0), u8(16), // Font id, face flags, font size
++        u8(255), u8(255), u8(255), u8(255), // Style color
++    ], [
++        box('ftab', [
++            u16(1), // Font table entry count
++            u16(1), u8(5), ...textEncoder.encode('Serif'), // Font record
++        ]),
++    ])
++    : box(compressionType, [
++        Array(6).fill(0), // Reserved
++        u16(1), // Data reference index
++    ], [
++        SUBTITLE_CODEC_TO_CONFIGURATION_BOX[trackData.track.source._codec](trackData),
++        btrt(trackData),
++    ]);
+ export const vttC = (trackData) => box('vttC', [
+     ...textEncoder.encode(trackData.info.config.description),
+ ]);
+@@ -1866,6 +1885,7 @@ const audioCodecToConfigurationBox = (codec, isQuickTime) => {
+ };
+ const SUBTITLE_CODEC_TO_BOX_NAME = {
+     webvtt: 'wvtt',
++    tx3g: 'tx3g',
+ };
+ const SUBTITLE_CODEC_TO_CONFIGURATION_BOX = {
+     webvtt: vttC,
+diff --git a/dist/modules/src/isobmff/isobmff-muxer.js b/dist/modules/src/isobmff/isobmff-muxer.js
+index f44f24cab54fc92b7a98fa131a5f560357054f13..f4be618035d0d97801ba71def9d12ff4d2221814 100644
+--- a/dist/modules/src/isobmff/isobmff-muxer.js
++++ b/dist/modules/src/isobmff/isobmff-muxer.js
+@@ -212,6 +212,7 @@ export class IsobmffMuxer extends Muxer {
+             else {
+                 const map = {
+                     webvtt: 'wvtt',
++                    tx3g: 'tx3g',
+                 };
+                 return map[trackData.track.source._codec];
+             }
+@@ -615,6 +616,27 @@ export class IsobmffMuxer extends Muxer {
+                 }
+                 await this.processWebVTTCues(trackData, start);
+             }
++            else if (track.source._codec === 'tx3g') {
++                // ytd patch: one tx3g sample per cue; payload is a 16-bit big-endian
++                // text length followed by utf-8 text (ISO 14496-17). empty samples
++                // fill gaps so each cue keeps its true duration
++                const start = intoTimescale(cue.timestamp, trackData.timescale) / trackData.timescale;
++                const end = intoTimescale(cue.timestamp + cue.duration, trackData.timescale) / trackData.timescale;
++                trackData.lastCueEndTimestamp ??= 0;
++                const startTs = Math.max(start, trackData.lastCueEndTimestamp);
++                const dur = end - startTs;
++                if (dur > 0) {
++                    if (startTs > trackData.lastCueEndTimestamp) {
++                        await this.registerSample(trackData, this.createSampleForTrack(trackData, new Uint8Array(2), trackData.lastCueEndTimestamp, startTs - trackData.lastCueEndTimestamp, 'key', 0));
++                    }
++                    const text = new TextEncoder().encode(cue.text);
++                    const body = new Uint8Array(2 + text.length);
++                    new DataView(body.buffer).setUint16(0, text.length);
++                    body.set(text, 2);
++                    await this.registerSample(trackData, this.createSampleForTrack(trackData, body, startTs, dur, 'key', 0));
++                    trackData.lastCueEndTimestamp = end;
++                }
++            }
+             else {
+                 // TODO
+             }
+@@ -837,11 +856,13 @@ export class IsobmffMuxer extends Muxer {
+             // The last sample fills the time until the next key frame, where the next group starts. The next sample
+             // will also set the last sample's duration, but the last sample may get written before that.
+             const nextTimestampInTimescale = intoTimescale(nextSample.timestamp, trackData.timescale);
+-            trackData.lastSample.timescaleUnitsToNextSample = Math.max(nextTimestampInTimescale - Math.round(trackData.lastTimescaleUnits), 
+-            // With open GOPs, the last sample's decode timestamp may already lie past the next key frame. Then, it
+-            // still gets a regular decode step to keep decode timestamps strictly increasing, and the next group
+-            // starts later. If we didn't do this, we'd get duplicate DTSs.
+-            lastDecodeStep);
++            const deltaToNext = nextTimestampInTimescale - Math.round(trackData.lastTimescaleUnits);
++            trackData.lastSample.timescaleUnitsToNextSample = deltaToNext > 0
++                ? deltaToNext
++                // With open GOPs, the last sample's decode timestamp may already lie past the next key frame. Then, it
++                // still gets a regular decode step to keep decode timestamps strictly increasing, and the next group
++                // starts later. If we didn't do this, we'd get duplicate DTSs.
++                : lastDecodeStep;
+         }
+     }
+     async registerSample(trackData, sample) {

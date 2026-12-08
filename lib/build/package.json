@@ -1,0 +1,15 @@
+{
+  "name": "userscripts-libs-build",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-libs.js"
+  },
+  "dependencies": {
+    "googlevideo": "5.2.0",
+    "mediabunny": "1.66.5"
+  },
+  "devDependencies": {
+    "rolldown": "^1.4.0"
+  }
+}
