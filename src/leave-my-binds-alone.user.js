@@ -50,7 +50,8 @@
       .some(
         (node) =>
           node instanceof Element &&
-          (node.tagName === "CANVAS" || node.getAttribute("role") === "application"),
+          (node.tagName === "CANVAS" ||
+            node.getAttribute("role") === "application")
       );
   }
 
@@ -71,7 +72,10 @@
   window.addEventListener("blur", () => {
     blockedCodes.clear();
   });
-  window.addEventListener("wheel", handleWheel, { capture: true, passive: true });
+  window.addEventListener("wheel", handleWheel, {
+    capture: true,
+    passive: true,
+  });
 
   if (document instanceof HTMLDocument) {
     const sheet = new CSSStyleSheet();

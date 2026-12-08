@@ -29,7 +29,7 @@
     () => {
       lastScrollAt = performance.now();
     },
-    { passive: true },
+    { passive: true }
   );
 
   // Keep infinite scroll seamless on #logs without flashing the loading bar or footer
@@ -41,7 +41,9 @@
   document.head.append(style);
 
   function isBrowsingLogs() {
-    return window.scrollY > 100 || performance.now() - lastScrollAt < SCROLL_IDLE_MS;
+    return (
+      window.scrollY > 100 || performance.now() - lastScrollAt < SCROLL_IDLE_MS
+    );
   }
 
   function isUserInteracting() {
@@ -49,7 +51,7 @@
     return Boolean(
       active?.matches?.("input, textarea") ||
       active?.isContentEditable ||
-      document.querySelector(".ReactModal__Overlay"),
+      document.querySelector(".ReactModal__Overlay")
     );
   }
 
@@ -58,8 +60,8 @@
       return storeInstance;
     }
     const store =
-      document.getElementById("root")?._reactRootContainer?._internalRoot?.current?.child
-        ?.memoizedProps?.store;
+      document.getElementById("root")?._reactRootContainer?._internalRoot
+        ?.current?.child?.memoizedProps?.store;
     if (store?.getState && store?.dispatch) {
       storeInstance = store;
     }
@@ -67,14 +69,18 @@
   }
 
   function formatAnswers(answers) {
-    return answers ? answers.map((res) => `${res.type}: ${res.value} (ttl=${res.ttl})`) : [];
+    return answers
+      ? answers.map((res) => `${res.type}: ${res.value} (ttl=${res.ttl})`)
+      : [];
   }
 
   function normalizeLog(log) {
     const { answer, original_answer, question = {}, ...rest } = log;
     const { name: domain, type, unicode_name: unicodeName } = question;
     const rules =
-      rest.rule !== undefined && rest.filterId !== undefined && rest.rules?.length === 0
+      rest.rule !== undefined &&
+      rest.filterId !== undefined &&
+      rest.rules?.length === 0
         ? { filter_list_id: rest.filterId, text: rest.rule }
         : rest.rules;
 
@@ -176,10 +182,14 @@
       return;
     }
 
-    const normalized = Array.isArray(raw.data) ? raw.data.map(normalizeLog) : [];
+    const normalized = Array.isArray(raw.data)
+      ? raw.data.map(normalizeLog)
+      : [];
     const newest = normalized[0];
     const filterKey = `${filter.search ?? ""}|${filter.response_status ?? ""}`;
-    const currentTopKey = newest ? `${newest.time}_${newest.domain}_${newest.client}` : null;
+    const currentTopKey = newest
+      ? `${newest.time}_${newest.domain}_${newest.client}`
+      : null;
     const isNewEntry =
       currentTopKey !== null &&
       lastFilterKey === filterKey &&
@@ -198,7 +208,10 @@
       requestAnimationFrame(() => {
         document
           .querySelector(".logs__table .logs__row")
-          ?.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+          ?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
+            duration: 200,
+            easing: "ease-out",
+          });
       });
     }
   }
@@ -214,16 +227,23 @@
       return;
     }
     const stats = await res.json();
-    const topClients = await resolveTopClients(stats.top_clients, statsState?.topClients);
+    const topClients = await resolveTopClients(
+      stats.top_clients,
+      statsState?.topClients
+    );
 
     store.dispatch({
       payload: {
         ...stats,
-        avg_processing_time: stats.avg_processing_time ? stats.avg_processing_time * 1000 : 0,
+        avg_processing_time: stats.avg_processing_time
+          ? stats.avg_processing_time * 1000
+          : 0,
         top_blocked_domains: normalizeTopStats(stats.top_blocked_domains),
         top_clients: topClients,
         top_queried_domains: normalizeTopStats(stats.top_queried_domains),
-        top_upstreams_responses: normalizeTopStats(stats.top_upstreams_responses),
+        top_upstreams_responses: normalizeTopStats(
+          stats.top_upstreams_responses
+        ),
         // Upstream AGH stats reducer expects this exact key spelling
         top_upstrems_avg_time: normalizeTopStats(stats.top_upstreams_avg_time),
       },
@@ -242,8 +262,11 @@
     }
 
     const hash = window.location.hash || "";
-    const isLogsView = hash.startsWith("#logs") || Boolean(document.querySelector(".logs__table"));
-    const isDashboardView = !hash || hash === "#" || hash.startsWith("#dashboard");
+    const isLogsView =
+      hash.startsWith("#logs") ||
+      Boolean(document.querySelector(".logs__table"));
+    const isDashboardView =
+      !hash || hash === "#" || hash.startsWith("#dashboard");
 
     if (!isLogsView && !isDashboardView) {
       return;

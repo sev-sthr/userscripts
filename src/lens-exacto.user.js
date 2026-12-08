@@ -14,19 +14,19 @@
     return new Set(s.split(" "));
   }
   const CC = words(
-    "af ax al dz as ad ao ai aq ag ar am aw au at az bs bh bd bb by bz bj bm bt bo bq ba bw bv br io bn bg bf bi kh cm ca cv ky cf td cl cn cx cc co km cg cd ck cr ci hr cu cw cy cz dk dj dm do ec eg sv gq er ee sz et fk fo fj fi fr gf pf tf ga gm ge de gh gi gr gl gd gp gu gt gg gn gw gy ht hm va hn hk hu is in id ir iq ie im il it jm jp je jo kz ke ki kp kr kw kg la lv lb ls lr ly li lt lu mo mg mw my mv ml mt mh mq mr mu yt mx fm md mc mn me ms ma mz mm na nr np nl nc nz ni ne ng nu nf mk mp no om pk pw ps pa pg py pe ph pn pl pt pr qa re ro ru rw bl sh kn lc mf pm vc ws sm st sa sn rs sc sl sg sx sk si sb so za gs ss es lk sd sr sj se ch sy tw tj tz th tl tg tk to tt tn tr tm tc tv ug ua ae gb uk us um uy uz vu ve vn vg vi wf eh ye zm zw",
+    "af ax al dz as ad ao ai aq ag ar am aw au at az bs bh bd bb by bz bj bm bt bo bq ba bw bv br io bn bg bf bi kh cm ca cv ky cf td cl cn cx cc co km cg cd ck cr ci hr cu cw cy cz dk dj dm do ec eg sv gq er ee sz et fk fo fj fi fr gf pf tf ga gm ge de gh gi gr gl gd gp gu gt gg gn gw gy ht hm va hn hk hu is in id ir iq ie im il it jm jp je jo kz ke ki kp kr kw kg la lv lb ls lr ly li lt lu mo mg mw my mv ml mt mh mq mr mu yt mx fm md mc mn me ms ma mz mm na nr np nl nc nz ni ne ng nu nf mk mp no om pk pw ps pa pg py pe ph pn pl pt pr qa re ro ru rw bl sh kn lc mf pm vc ws sm st sa sn rs sc sl sg sx sk si sb so za gs ss es lk sd sr sj se ch sy tw tj tz th tl tg tk to tt tn tr tm tc tv ug ua ae gb uk us um uy uz vu ve vn vg vi wf eh ye zm zw"
   );
   const LANG = words("en ja ko zh cs da el he hi nb nn sv");
   const SKIP = words("ai io tv fm to cc ws me my app go api blog dev status m");
   const PATH_SKIP = words("am as at be by do id in is so us");
   const SLDS = words("com co org net edu gov biz info");
   const TRACKING = words(
-    "__d fbclid gclid hl lang language lng locale msclkid ref ref_src ref_url source tl",
+    "__d fbclid gclid hl lang language lng locale msclkid ref ref_src ref_url source tl"
   );
   const EXTERNAL_RE = /^https?:\/\/(?!([^/]+\.)?google\.)/i;
   const FULL_BOX = [
-    0x0a, 0x16, 0x0d, 0, 0, 0, 0x3f, 0x15, 0, 0, 0, 0x3f, 0x1d, 0, 0, 0x80, 0x3f, 0x25, 0, 0, 0x80,
-    0x3f, 0x30, 1,
+    0x0a, 0x16, 0x0d, 0, 0, 0, 0x3f, 0x15, 0, 0, 0, 0x3f, 0x1d, 0, 0, 0x80,
+    0x3f, 0x25, 0, 0, 0x80, 0x3f, 0x30, 1,
   ];
   const FULL_ZOOM = [0x25, 0, 0, 0x80, 0x3f];
   const mem = new Map();
@@ -40,7 +40,12 @@
     if (!p.get("vsrid")) {
       return "";
     }
-    return p.get("lsessionid") || p.get("gsessionid") || p.getAll("vsrid").at(-1) || "";
+    return (
+      p.get("lsessionid") ||
+      p.get("gsessionid") ||
+      p.getAll("vsrid").at(-1) ||
+      ""
+    );
   }
 
   function isVisible(el) {
@@ -120,7 +125,12 @@
           return null;
         }
         const end = len[1] + len[0];
-        fields.push({ num, wire, bytes: buf.slice(len[1], end), raw: buf.slice(pos, end) });
+        fields.push({
+          num,
+          wire,
+          bytes: buf.slice(len[1], end),
+          raw: buf.slice(pos, end),
+        });
         pos = end;
       } else {
         return null;
@@ -188,7 +198,10 @@
     for (const b of out) {
       bin += String.fromCharCode(b);
     }
-    return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+    return btoa(bin)
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
   }
 
   function fullPictureUrl(raw) {
@@ -198,7 +211,10 @@
     } catch {
       return null;
     }
-    const patched = fullPictureVsint(u.searchParams.get("vsint"), u.searchParams.get("vsdim"));
+    const patched = fullPictureVsint(
+      u.searchParams.get("vsint"),
+      u.searchParams.get("vsdim")
+    );
     if (!patched) {
       return null;
     }
@@ -263,14 +279,19 @@
             return false;
           }
           return (
-            Boolean(a.closest('[role="listitem"]') && a.href.includes("udm=48")) ||
-            /^exact matches$/i.test(a.textContent.trim().replaceAll(/\s+/g, " "))
+            Boolean(
+              a.closest('[role="listitem"]') && a.href.includes("udm=48")
+            ) ||
+            /^exact matches$/i.test(
+              a.textContent.trim().replaceAll(/\s+/g, " ")
+            )
           );
         }),
       (tab) => {
         setStore("lens-exact-switched", sessionId);
         const target =
-          getStore("lens-full-picture") !== sessionId && tab.href.includes("udm=48")
+          getStore("lens-full-picture") !== sessionId &&
+          tab.href.includes("udm=48")
             ? fullPictureUrl(tab.href)
             : null;
         if (target) {
@@ -282,7 +303,7 @@
       },
       () => {
         applyFullPictureOnce(sessionId);
-      },
+      }
     );
   }
 
@@ -292,13 +313,16 @@
     }
     pollFor(
       sessionId,
-      () => Array.from(document.querySelectorAll('[data-key="off"]')).find(isVisible),
+      () =>
+        Array.from(document.querySelectorAll('[data-key="off"]')).find(
+          isVisible
+        ),
       (btn) => {
         setStore("lens-safesearch-off", sessionId);
         if (btn.getAttribute("aria-pressed") !== "true") {
           btn.click();
         }
-      },
+      }
     );
   }
 
@@ -343,14 +367,19 @@
     } catch {
       return null;
     }
-    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.pathname === "/") {
+    if (
+      (u.protocol !== "http:" && u.protocol !== "https:") ||
+      u.pathname === "/"
+    ) {
       return null;
     }
     const entries = Array.from(u.searchParams.entries()).filter(([k]) => {
       const low = k.toLowerCase();
       return !TRACKING.has(low) && !low.startsWith("utm_");
     });
-    const path = stripLocalePath(u.pathname.replaceAll(/\/+/g, "/").replace(/\/+$/, ""));
+    const path = stripLocalePath(
+      u.pathname.replaceAll(/\/+/g, "/").replace(/\/+$/, "")
+    );
     return {
       key: baseHost(u.hostname) + path,
       entries,
@@ -412,7 +441,13 @@
         groups.set(n.key, group);
       }
       if (!group.some((item) => item.card === card)) {
-        group.push({ card, entries: n.entries, len: n.len, rawLen: n.rawLen, idx: group.length });
+        group.push({
+          card,
+          entries: n.entries,
+          len: n.len,
+          rawLen: n.rawLen,
+          idx: group.length,
+        });
       }
     }
 
@@ -426,7 +461,7 @@
           x.entries.length - y.entries.length ||
           x.len - y.len ||
           x.rawLen - y.rawLen ||
-          x.idx - y.idx,
+          x.idx - y.idx
       );
       setDupe(primary.card, false);
       for (const item of rest) {

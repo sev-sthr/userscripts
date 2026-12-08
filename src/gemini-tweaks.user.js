@@ -21,7 +21,10 @@
   let isRestoringThinkingLevel = false;
 
   function isSidebarExpanded() {
-    return document.querySelector("chat-app")?.classList.contains("side-nav-open") ?? false;
+    return (
+      document.querySelector("chat-app")?.classList.contains("side-nav-open") ??
+      false
+    );
   }
 
   function setSidebar(open) {
@@ -76,7 +79,10 @@
         observer.disconnect();
         clickInternal(tempBtn);
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+      });
       newChatLink.click();
       setTimeout(() => observer.disconnect(), 5000);
       return;
@@ -116,13 +122,19 @@
   }
 
   function applyThinkingLevel(btn, targetLevel) {
-    if (isRestoringThinkingLevel || btn.getAttribute("aria-expanded") !== "false") {
+    if (
+      isRestoringThinkingLevel ||
+      btn.getAttribute("aria-expanded") !== "false"
+    ) {
       return;
     }
     isRestoringThinkingLevel = true;
 
     const switcher = btn.closest("bard-mode-switcher");
-    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     switcher?.setAttribute(RESTORING_ATTR, "");
 
     let done = false;
@@ -148,14 +160,21 @@
       const submenu = getThinkingSubmenu();
       const radio =
         submenu &&
-        [...submenu.querySelectorAll('gem-menu-item[role="menuitemradio"]')].find(
-          (el) => el.querySelector(".label")?.textContent?.trim() === targetLevel,
+        [
+          ...submenu.querySelectorAll('gem-menu-item[role="menuitemradio"]'),
+        ].find(
+          (el) =>
+            el.querySelector(".label")?.textContent?.trim() === targetLevel
         );
       if (radio) {
         radio.click();
       } else {
         document.activeElement?.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }),
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+          })
         );
       }
       finish();
@@ -165,10 +184,19 @@
     const observer = new MutationObserver(() => {
       pickFromOpenMenu();
     });
-    observer.observe(switcher || document.body, { childList: true, subtree: true });
+    observer.observe(switcher || document.body, {
+      childList: true,
+      subtree: true,
+    });
 
     btn.focus({ preventScroll: true });
-    btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+    btn.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        bubbles: true,
+      })
+    );
     if (!pickFromOpenMenu()) {
       setTimeout(finish, 1500);
     }
@@ -182,7 +210,7 @@
 
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(
-      `bard-mode-switcher[${RESTORING_ATTR}] .cdk-overlay-popover { opacity: 0 !important; pointer-events: none !important; }`,
+      `bard-mode-switcher[${RESTORING_ATTR}] .cdk-overlay-popover { opacity: 0 !important; pointer-events: none !important; }`
     );
     document.adoptedStyleSheets.push(sheet);
 
@@ -238,7 +266,7 @@
         toggleTempChat();
       }
     },
-    true,
+    true
   );
 
   document.addEventListener(
@@ -256,11 +284,13 @@
       const wasActive = isTempChatActive(btn);
       setTimeout(() => syncSidebarForTemp(wasActive), 0);
     },
-    true,
+    true
   );
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initThinkingRestore, { once: true });
+    document.addEventListener("DOMContentLoaded", initThinkingRestore, {
+      once: true,
+    });
   } else {
     initThinkingRestore();
   }

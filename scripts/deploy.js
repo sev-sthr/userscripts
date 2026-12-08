@@ -16,14 +16,16 @@ import { parseArgs } from "node:util";
 
 const SRC_DIR = path.resolve(import.meta.dirname, "..", "src");
 const CDP_BASE = `http://127.0.0.1:${process.env.CDP_PORT || 9222}`;
-const BLANKET_PATTERN = /^(?:\*(?:\/\*)*|<all_urls>|(?:https?\*?|\*):\/\/\*(?:\/\*)?)$/i;
+const BLANKET_PATTERN =
+  /^(?:\*(?:\/\*)*|<all_urls>|(?:https?\*?|\*):\/\/\*(?:\/\*)?)$/i;
 const FIND_BTN =
   '[...document.querySelectorAll("button")].find((b) => /(?:re-?)?install/i.test(b.textContent || ""))';
 const CLICK_INSTALL_EXPR = `(() => { const b = ${FIND_BTN}; if (!b || b.disabled) return null; b.click(); return b.textContent.trim(); })()`;
 const INSTALL_DONE_EXPR = `(() => { const b = ${FIND_BTN}; return !b || b.disabled; })()`;
 
 const stripExt = (name) => name.toLowerCase().replace(/\.user\.js$/, "");
-const escapeRegex = (str) => str.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`);
+const escapeRegex = (str) =>
+  str.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 async function poll(fn, timeoutMs = 5000, intervalMs = 150) {
   const deadline = Date.now() + timeoutMs;
@@ -68,7 +70,7 @@ function parseMatchRegexes(filePath, extraReloads) {
       .match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/)?.[0] ?? "";
   return [
     ...[...header.matchAll(/^\/\/\s*@(?:match|include)\s+(.+)$/gm)].map((m) =>
-      patternToRegExp(m[1]),
+      patternToRegExp(m[1])
     ),
     ...extraReloads.map((p) => patternToRegExp(p, true)),
   ].filter(Boolean);
@@ -90,8 +92,14 @@ function resolveTargets(queries) {
   const targets = new Set();
   for (const raw of queries) {
     const q = stripExt(raw);
-    const preds = [(b) => b === q, (b) => b.startsWith(q), (b) => b.includes(q)];
-    const matches = preds.map((p) => all.filter((f) => p(stripExt(f)))).find((h) => h.length > 0);
+    const preds = [
+      (b) => b === q,
+      (b) => b.startsWith(q),
+      (b) => b.includes(q),
+    ];
+    const matches = preds
+      .map((p) => all.filter((f) => p(stripExt(f))))
+      .find((h) => h.length > 0);
     if (!matches || matches.length !== 1) {
       return {
         all,
@@ -107,9 +115,15 @@ function resolveTargets(queries) {
 
 async function startDistServer() {
   const server = http.createServer((req, res) => {
-    const name = path.basename(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
+    const name = path.basename(
+      new URL(req.url ?? "/", "http://127.0.0.1").pathname
+    );
     const filePath = path.join(SRC_DIR, name);
-    if (!name.endsWith(".user.js") || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    if (
+      !name.endsWith(".user.js") ||
+      !fs.existsSync(filePath) ||
+      !fs.statSync(filePath).isFile()
+    ) {
       res.writeHead(404).end("Not found");
       return;
     }
@@ -124,7 +138,10 @@ async function startDistServer() {
 }
 
 async function fetchJson(pathname, init) {
-  const res = await fetch(`${CDP_BASE}${pathname}`, { signal: AbortSignal.timeout(3000), ...init });
+  const res = await fetch(`${CDP_BASE}${pathname}`, {
+    signal: AbortSignal.timeout(3000),
+    ...init,
+  });
   if (!res.ok) {
     throw new Error(`CDP ${pathname} failed (${res.status})`);
   }
@@ -132,19 +149,30 @@ async function fetchJson(pathname, init) {
 }
 
 const closeTab = (tabId) =>
-  fetch(`${CDP_BASE}/json/close/${tabId}`, { signal: AbortSignal.timeout(2000) }).catch(() => null);
+  fetch(`${CDP_BASE}/json/close/${tabId}`, {
+    signal: AbortSignal.timeout(2000),
+  }).catch(() => null);
 
 async function withCdpSession(wsUrl, fn) {
   const ws = new WebSocket(wsUrl);
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("CDP connect timeout")), 5000);
+    const timer = setTimeout(
+      () => reject(new Error("CDP connect timeout")),
+      5000
+    );
     const done = (error) => {
       clearTimeout(timer);
       return error ? reject(error) : resolve();
     };
     ws.addEventListener("open", () => done(), { once: true });
-    ws.addEventListener("error", () => done(new Error("CDP connect failed")), { once: true });
-    ws.addEventListener("close", () => done(new Error("CDP closed before open")), { once: true });
+    ws.addEventListener("error", () => done(new Error("CDP connect failed")), {
+      once: true,
+    });
+    ws.addEventListener(
+      "close",
+      () => done(new Error("CDP closed before open")),
+      { once: true }
+    );
   });
 
   const pending = new Map();
@@ -165,7 +193,11 @@ async function withCdpSession(wsUrl, fn) {
 
   ws.addEventListener("message", ({ data }) => {
     const msg = JSON.parse(data);
-    finish(msg.id, msg.error && new Error(msg.error.message || "CDP error"), msg.result);
+    finish(
+      msg.id,
+      msg.error && new Error(msg.error.message || "CDP error"),
+      msg.result
+    );
   });
   ws.addEventListener("close", () => {
     for (const id of pending.keys()) {
@@ -177,7 +209,10 @@ async function withCdpSession(wsUrl, fn) {
     new Promise((resolve, reject) => {
       const id = nextId;
       nextId += 1;
-      const timer = setTimeout(() => finish(id, new Error(`CDP timeout on ${method}`)), timeoutMs);
+      const timer = setTimeout(
+        () => finish(id, new Error(`CDP timeout on ${method}`)),
+        timeoutMs
+      );
       pending.set(id, { reject, resolve, timer });
       ws.send(JSON.stringify({ id, method, params }));
     });
@@ -190,17 +225,19 @@ async function withCdpSession(wsUrl, fn) {
 }
 
 const evalInTab = (send, expression) =>
-  send("Runtime.evaluate", { expression, returnByValue: true }).then((r) => r?.result?.value);
+  send("Runtime.evaluate", { expression, returnByValue: true }).then(
+    (r) => r?.result?.value
+  );
 
 async function installUserscript(scriptName, port, browserWsUrl) {
   const existingConfirmIds = new Set(
     (await fetchJson("/json").catch(() => []))
       .filter((t) => t.url?.includes("confirm/index.html"))
-      .map((t) => t.id),
+      .map((t) => t.id)
   );
   const url = `http://127.0.0.1:${port}/${scriptName}`;
   const { targetId } = await withCdpSession(browserWsUrl, (send) =>
-    send("Target.createTarget", { background: true, url }),
+    send("Target.createTarget", { background: true, url })
   );
   let confirmTabId = targetId;
 
@@ -210,23 +247,32 @@ async function installUserscript(scriptName, port, browserWsUrl) {
         (t) =>
           t.url?.includes("confirm/index.html") &&
           t.webSocketDebuggerUrl &&
-          (t.id === targetId || !existingConfirmIds.has(t.id)),
-      ),
+          (t.id === targetId || !existingConfirmIds.has(t.id))
+      )
     );
     if (!confirmTab) {
       throw new Error("Timed out waiting for Violentmonkey confirm tab");
     }
     confirmTabId = confirmTab.id;
 
-    const label = await withCdpSession(confirmTab.webSocketDebuggerUrl, async (send) => {
-      const clicked = await poll(() => evalInTab(send, CLICK_INSTALL_EXPR), 6000);
-      if (!clicked) {
-        throw new Error("Install button not found or stayed disabled");
+    const label = await withCdpSession(
+      confirmTab.webSocketDebuggerUrl,
+      async (send) => {
+        const clicked = await poll(
+          () => evalInTab(send, CLICK_INSTALL_EXPR),
+          6000
+        );
+        if (!clicked) {
+          throw new Error("Install button not found or stayed disabled");
+        }
+        await poll(
+          () => evalInTab(send, INSTALL_DONE_EXPR).catch(() => true),
+          2500
+        );
+        await sleep(250);
+        return clicked;
       }
-      await poll(() => evalInTab(send, INSTALL_DONE_EXPR).catch(() => true), 2500);
-      await sleep(250);
-      return clicked;
-    });
+    );
     console.log(`[deploy] ${scriptName}: ${label}`);
   } finally {
     await Promise.all([...new Set([targetId, confirmTabId])].map(closeTab));
@@ -234,23 +280,31 @@ async function installUserscript(scriptName, port, browserWsUrl) {
 }
 
 async function reloadMatchingTabs(scriptName, extraReloads) {
-  const regexes = parseMatchRegexes(path.join(SRC_DIR, scriptName), extraReloads);
+  const regexes = parseMatchRegexes(
+    path.join(SRC_DIR, scriptName),
+    extraReloads
+  );
   if (regexes.length === 0) {
     return;
   }
   const matched = (await fetchJson("/json")).filter(
     (t) =>
-      t.type === "page" && t.url && t.webSocketDebuggerUrl && regexes.some((rx) => rx.test(t.url)),
+      t.type === "page" &&
+      t.url &&
+      t.webSocketDebuggerUrl &&
+      regexes.some((rx) => rx.test(t.url))
   );
   await Promise.allSettled(
     matched.map(async (tab) => {
       try {
-        await withCdpSession(tab.webSocketDebuggerUrl, (send) => send("Page.reload"));
+        await withCdpSession(tab.webSocketDebuggerUrl, (send) =>
+          send("Page.reload")
+        );
         console.log(`[deploy] reloaded: ${tab.title || tab.url}`);
       } catch (error) {
         console.warn(`[deploy] failed to reload ${tab.url}: ${error.message}`);
       }
-    }),
+    })
   );
 }
 
@@ -263,7 +317,9 @@ async function main() {
   if (error) {
     console.error(`[deploy] ${error}`);
     console.log("Usage: pnpm run deploy [--reload <pattern>]... <name...|all>");
-    console.log(`Available: ${all.length > 0 ? all.join(", ") : "(none in src/)"}`);
+    console.log(
+      `Available: ${all.length > 0 ? all.join(", ") : "(none in src/)"}`
+    );
     process.exitCode = 1;
     return;
   }
@@ -285,7 +341,7 @@ async function main() {
           await installUserscript(target, port, browserWsUrl);
           await reloadMatchingTabs(target, values.reload ?? []);
         }),
-      Promise.resolve(),
+      Promise.resolve()
     );
   } finally {
     server.close();

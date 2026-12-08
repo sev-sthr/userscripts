@@ -31,7 +31,8 @@
     "image/svg+xml": "svg",
     "image/x-icon": "ico",
   };
-  const NON_IMAGE_MIME_RE = /^(?:text\/|application\/(?:json|xml|xhtml|javascript))/i;
+  const NON_IMAGE_MIME_RE =
+    /^(?:text\/|application\/(?:json|xml|xhtml|javascript))/i;
   const BG_URL_RE = /url\(\s*["']?([^"')]+)["']?\s*\)/;
 
   // Disable maxurl autonomous features (auto-redirect, hover popup, update checks)
@@ -39,7 +40,10 @@
   if (GM_getValue("imu_enabled") !== false) {
     GM_setValue("imu_enabled", false);
   }
-  if (typeof $$IMU_EXPORT$$ === "function" && $$IMU_EXPORT$$.internal?.settings) {
+  if (
+    typeof $$IMU_EXPORT$$ === "function" &&
+    $$IMU_EXPORT$$.internal?.settings
+  ) {
     $$IMU_EXPORT$$.internal.settings.imu_enabled = false;
   }
 
@@ -53,12 +57,13 @@
       mouseX = e.clientX;
       mouseY = e.clientY;
     },
-    { passive: true, capture: true },
+    { passive: true, capture: true }
   );
 
   function isEditableNode(node) {
     return (
-      node instanceof HTMLElement && (EDITABLE_TAGS.has(node.tagName) || node.isContentEditable)
+      node instanceof HTMLElement &&
+      (EDITABLE_TAGS.has(node.tagName) || node.isContentEditable)
     );
   }
 
@@ -113,7 +118,7 @@
     selector,
     isReady,
     root = document,
-    best = { node: null, area: Infinity },
+    best = { node: null, area: Infinity }
   ) {
     for (const node of root.querySelectorAll(selector)) {
       if (!isReady(node) || !isVisible(node)) {
@@ -208,7 +213,10 @@
       return { kind: "image", src: fallbackPoster, element: null };
     }
 
-    const video = smallestContaining("video", (v) => v.videoWidth > 0 && v.videoHeight > 0);
+    const video = smallestContaining(
+      "video",
+      (v) => v.videoWidth > 0 && v.videoHeight > 0
+    );
     if (video) {
       return { kind: "video", video, poster: videoPosterUrl(video) };
     }
@@ -227,7 +235,9 @@
     canvas.height = video.videoHeight;
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const cleanTitle = (document.title || "video").replaceAll(/[^\w.-]/g, "_").slice(0, 40);
+    const cleanTitle = (document.title || "video")
+      .replaceAll(/[^\w.-]/g, "_")
+      .slice(0, 40);
     const filename = `${cleanTitle}_${Math.floor(video.currentTime || 0)}s.jpg`;
 
     return new Promise((resolve, reject) => {
@@ -241,7 +251,7 @@
             resolve({ blob, filename });
           },
           "image/jpeg",
-          0.95,
+          0.95
         );
       } catch (error) {
         reject(error);
@@ -251,12 +261,17 @@
 
   function resolveMaxCandidates(src, element) {
     if (/^(?:blob|data):/i.test(src)) {
-      return Promise.resolve([{ url: src, suggestedFilename: null, headers: null, badIf: null }]);
+      return Promise.resolve([
+        { url: src, suggestedFilename: null, headers: null, badIf: null },
+      ]);
     }
 
-    const maximage = typeof $$IMU_EXPORT$$ === "function" ? $$IMU_EXPORT$$ : null;
+    const maximage =
+      typeof $$IMU_EXPORT$$ === "function" ? $$IMU_EXPORT$$ : null;
     if (!maximage) {
-      return Promise.resolve([{ url: src, suggestedFilename: null, headers: null, badIf: null }]);
+      return Promise.resolve([
+        { url: src, suggestedFilename: null, headers: null, badIf: null },
+      ]);
     }
 
     return new Promise((resolve) => {
@@ -269,7 +284,12 @@
         done = true;
         clearTimeout(timer);
         if (!seen.has(src)) {
-          items.push({ url: src, suggestedFilename: null, headers: null, badIf: null });
+          items.push({
+            url: src,
+            suggestedFilename: null,
+            headers: null,
+            badIf: null,
+          });
         }
         resolve(items);
       };
@@ -339,7 +359,9 @@
     const comma = url.indexOf(",");
     const header = url.slice(5, comma);
     const body = url.slice(comma + 1);
-    const mimeType = (header.split(";")[0] || "application/octet-stream").trim().toLowerCase();
+    const mimeType = (header.split(";")[0] || "application/octet-stream")
+      .trim()
+      .toLowerCase();
     if (/;base64$/i.test(header)) {
       const binary = atob(body);
       const bytes = new Uint8Array(binary.length);
@@ -348,7 +370,10 @@
       }
       return { blob: new Blob([bytes], { type: mimeType }), mimeType };
     }
-    return { blob: new Blob([decodeURIComponent(body)], { type: mimeType }), mimeType };
+    return {
+      blob: new Blob([decodeURIComponent(body)], { type: mimeType }),
+      mimeType,
+    };
   }
 
   async function fetchImageBlob(candidate) {
@@ -364,7 +389,8 @@
       return { blob, mimeType: blob.type };
     }
 
-    const maximage = typeof $$IMU_EXPORT$$ === "function" ? $$IMU_EXPORT$$ : null;
+    const maximage =
+      typeof $$IMU_EXPORT$$ === "function" ? $$IMU_EXPORT$$ : null;
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: "GET",
@@ -373,11 +399,18 @@
         timeout: REQUEST_TIMEOUT_MS,
         headers: buildRequestHeaders(candidate.headers),
         onload: (res) => {
-          if (res.status < 200 || res.status >= 300 || !res.response || res.response.size === 0) {
+          if (
+            res.status < 200 ||
+            res.status >= 300 ||
+            !res.response ||
+            res.response.size === 0
+          ) {
             reject(new Error(`HTTP ${res.status}`));
             return;
           }
-          const mimeType = (res.response.type || parseResponseContentType(res.responseHeaders))
+          const mimeType = (
+            res.response.type || parseResponseContentType(res.responseHeaders)
+          )
             .split(";")[0]
             .trim()
             .toLowerCase();
@@ -408,7 +441,11 @@
     }
     try {
       const res = await fetchImageBlob(item);
-      return { ...res, targetUrl: item.url, suggestedFilename: item.suggestedFilename };
+      return {
+        ...res,
+        targetUrl: item.url,
+        suggestedFilename: item.suggestedFilename,
+      };
     } catch (error) {
       if (index + 1 < candidates.length) {
         return fetchBestCandidate(candidates, index + 1);
@@ -478,12 +515,16 @@
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise((resolve, reject) => {
         canvas.toBlob(
-          (out) => (out ? resolve(out) : reject(new Error("Canvas conversion failed"))),
+          (out) =>
+            out ? resolve(out) : reject(new Error("Canvas conversion failed")),
           "image/jpeg",
-          0.95,
+          0.95
         );
       });
-      return { blob: jpeg, filename: `${filename.replace(/\.[^.]+$/, "")}.jpg` };
+      return {
+        blob: jpeg,
+        filename: `${filename.replace(/\.[^.]+$/, "")}.jpg`,
+      };
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -535,12 +576,17 @@
         if (!media.poster) {
           throw error;
         }
-        return resolveMediaPayload({ kind: "image", src: media.poster, element: null });
+        return resolveMediaPayload({
+          kind: "image",
+          src: media.poster,
+          element: null,
+        });
       }
     }
 
     const candidates = await resolveMaxCandidates(media.src, media.element);
-    const { blob, mimeType, targetUrl, suggestedFilename } = await fetchBestCandidate(candidates);
+    const { blob, mimeType, targetUrl, suggestedFilename } =
+      await fetchBestCandidate(candidates);
     return {
       blob,
       filename: deriveFilename(targetUrl, mimeType, suggestedFilename),
@@ -566,7 +612,10 @@
         GM_openInTab(blobUrl, { active: true, insert: true });
       } else if (key === KEY_LENS) {
         const lensPayload = await convertForLens(blob, filename);
-        const lensUrl = await uploadToGoogleLens(lensPayload.blob, lensPayload.filename);
+        const lensUrl = await uploadToGoogleLens(
+          lensPayload.blob,
+          lensPayload.filename
+        );
         GM_openInTab(lensUrl, { active: true, insert: true });
       }
     } finally {
@@ -577,7 +626,14 @@
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || e.isComposing) {
+      if (
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.shiftKey ||
+        e.repeat ||
+        e.isComposing
+      ) {
         return;
       }
       if (inFlight || isEditing(e)) {
@@ -598,6 +654,6 @@
       e.stopPropagation();
       void runAction(key, media).catch(() => {});
     },
-    true,
+    true
   );
 })();

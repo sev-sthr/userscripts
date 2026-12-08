@@ -27,7 +27,9 @@
     }
 
     const preferred = Math.min(
-      ...videos.filter((f) => f.quality === target).map((f) => codecRank(f.mimeType)),
+      ...videos
+        .filter((f) => f.quality === target)
+        .map((f) => codecRank(f.mimeType))
     );
     const rankOf = (mime) => {
       const rank = codecRank(mime);
@@ -46,7 +48,7 @@
     return formats.filter(
       (f) =>
         !f?.mimeType?.startsWith("video/") ||
-        rankOf(f.mimeType) === best.get(f.qualityLabel || f.quality || ""),
+        rankOf(f.mimeType) === best.get(f.qualityLabel || f.quality || "")
     );
   }
 
@@ -72,7 +74,10 @@
     return patchResponse(origParse.apply(this, args));
   };
 
-  const origJson = Object.getOwnPropertyDescriptor(Response.prototype, "json")?.value;
+  const origJson = Object.getOwnPropertyDescriptor(
+    Response.prototype,
+    "json"
+  )?.value;
   if (typeof origJson === "function") {
     Response.prototype.json = function json(...args) {
       return origJson.apply(this, args).then(patchResponse);
@@ -109,11 +114,14 @@
   window.addEventListener(
     "loadstart",
     (event) => {
-      if (event.target instanceof HTMLMediaElement && event.target.closest("#movie_player")) {
+      if (
+        event.target instanceof HTMLMediaElement &&
+        event.target.closest("#movie_player")
+      ) {
         scheduleSelection();
       }
     },
-    true,
+    true
   );
 
   scheduleSelection();

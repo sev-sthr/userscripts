@@ -19,7 +19,8 @@
   };
 
   const PANEL_SELECTOR = "ytd-engagement-panel-section-list-renderer";
-  const SEGMENT_SELECTOR = "transcript-segment-view-model, ytd-transcript-segment-renderer";
+  const SEGMENT_SELECTOR =
+    "transcript-segment-view-model, ytd-transcript-segment-renderer";
   const TRANSCRIPT_TARGET_IDS = new Set([
     "PAmodern_transcript_view",
     "engagement-panel-searchable-transcript",
@@ -69,9 +70,9 @@
 
   function getTab(panel, name) {
     return (
-      Array.from(panel.querySelectorAll('button[role="tab"], chip-shape button')).find(
-        (btn) => btn.textContent?.trim() === name,
-      ) ?? null
+      Array.from(
+        panel.querySelectorAll('button[role="tab"], chip-shape button')
+      ).find((btn) => btn.textContent?.trim() === name) ?? null
     );
   }
 
@@ -82,15 +83,19 @@
     if (TRANSCRIPT_TARGET_IDS.has(panel.getAttribute("target-id") ?? "")) {
       return true;
     }
-    if (panel.querySelector("#title-text")?.textContent?.trim() === "Transcript") {
+    if (
+      panel.querySelector("#title-text")?.textContent?.trim() === "Transcript"
+    ) {
       return true;
     }
-    return Boolean(getTab(panel, "Transcript") || panel.querySelector(SEGMENT_SELECTOR));
+    return Boolean(
+      getTab(panel, "Transcript") || panel.querySelector(SEGMENT_SELECTOR)
+    );
   }
 
   function getExpandedTranscriptPanel() {
     const panels = document.querySelectorAll(
-      `${PANEL_SELECTOR}[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]`,
+      `${PANEL_SELECTOR}[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]`
     );
     return Array.from(panels).find(isTranscriptPanel) ?? null;
   }
@@ -106,7 +111,7 @@
 
   function openTranscriptPanel() {
     const btn = document.querySelector(
-      'ytd-video-description-transcript-section-renderer button, button[aria-label="Show transcript"]',
+      'ytd-video-description-transcript-section-renderer button, button[aria-label="Show transcript"]'
     );
     if (!btn) {
       return false;
@@ -141,7 +146,7 @@
           optionalAction: false,
           returnValue: [],
         },
-      }),
+      })
     );
   }
 
@@ -196,7 +201,7 @@
     }
     const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
     const sentences = Array.from(segmenter.segment(lines.join(" ")), (s) =>
-      s.segment.trim(),
+      s.segment.trim()
     ).filter(Boolean);
     return sentences.length > 2
       ? chunk(sentences, CONFIG.sentencesPerParagraph)
@@ -247,9 +252,12 @@
       }
 
       const lines = Array.from(segments, (seg) =>
-        (seg.querySelector('span[role="text"], .segment-text')?.textContent ?? "")
+        (
+          seg.querySelector('span[role="text"], .segment-text')?.textContent ??
+          ""
+        )
           .replaceAll(/\s+/g, " ")
-          .trim(),
+          .trim()
       ).filter(Boolean);
       const text = formatParagraphs(lines);
       if (text) {
@@ -273,7 +281,8 @@
     }
     if (
       e.target instanceof HTMLElement &&
-      (["INPUT", "TEXTAREA"].includes(e.target.tagName) || e.target.isContentEditable)
+      (["INPUT", "TEXTAREA"].includes(e.target.tagName) ||
+        e.target.isContentEditable)
     ) {
       return;
     }
