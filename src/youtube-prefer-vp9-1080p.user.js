@@ -55,6 +55,12 @@
   function patchResponse(data) {
     const formats = data?.streamingData?.adaptiveFormats;
     if (Array.isArray(formats)) {
+      if (!Object.hasOwn(data.streamingData, "__origAdaptiveFormats")) {
+        Object.defineProperty(data.streamingData, "__origAdaptiveFormats", {
+          configurable: true,
+          value: formats,
+        });
+      }
       data.streamingData.adaptiveFormats = filterFormats(formats);
     }
     return data;
