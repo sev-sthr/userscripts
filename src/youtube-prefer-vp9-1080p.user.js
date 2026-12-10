@@ -66,14 +66,29 @@
     return data;
   }
 
-  let initialResponse = patchResponse(window.ytInitialPlayerResponse);
-  Object.defineProperty(window, "ytInitialPlayerResponse", {
-    configurable: true,
-    get: () => initialResponse,
-    set: (value) => {
-      initialResponse = patchResponse(value);
-    },
-  });
+  const prevDesc = Object.getOwnPropertyDescriptor(
+    window,
+    "ytInitialPlayerResponse"
+  );
+  let initialResponse = patchResponse(
+    prevDesc?.get ? prevDesc.get.call(window) : prevDesc?.value
+  );
+  if (!prevDesc || prevDesc.configurable) {
+    Object.defineProperty(window, "ytInitialPlayerResponse", {
+      configurable: true,
+      get() {
+        return prevDesc?.get ? prevDesc.get.call(this) : initialResponse;
+      },
+      set(value) {
+        const patched = patchResponse(value);
+        if (prevDesc?.set) {
+          prevDesc.set.call(this, patched);
+        } else {
+          initialResponse = patched;
+        }
+      },
+    });
+  }
 
   const origParse = JSON.parse;
   JSON.parse = function parse(...args) {
