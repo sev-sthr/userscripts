@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        Gemini Tweaks
 // @version     0.1.0
-// @description Keyboard shortcuts for Gemini sidebar and temporary chat, plus thinking level persistence.
+// @description Shortcuts, thinking level persistence, and Run Command auto-allow for Gemini.
 // @match       https://gemini.google.com/*
 // @grant       none
 // @run-at      document-start
@@ -11,7 +11,15 @@
   "use strict";
 
   const TEMP_CHAT_BTN = '[data-test-id="temp-chat-button-container"] button';
+  const CONVO_MENU_BTN =
+    'conversation-actions-icon button[aria-label="Open menu for conversation actions."]';
+  const DELETE_CONVO_ITEM = 'gem-menu-item[data-test-id="delete-button"]';
+  const DELETE_CONFIRM_BTN = "mat-dialog-container mat-dialog-actions button";
   const MODE_PICKER_BTN = '[data-test-id="bard-mode-menu-button"]';
+  const CONFIRMATION_CARD = "remy-confirmation-card-v2";
+  const CONFIRMATION_TITLE =
+    '[data-test-id="gem-banner-title-slot"] h3.header-text';
+  const CONFIRMATION_ALLOW_BTN = "gem-button.primary-button button";
   const THINKING_LEVEL_KEY = "gemini-tweaks:thinking-level";
   const THINKING_LEVELS = new Set(["Low", "Medium", "High"]);
   const RESTORING_ATTR = "data-gemini-tweaks-restoring";
@@ -19,6 +27,25 @@
   let wasSidebarExpandedBeforeTemp = false;
   let isInternalToggle = false;
   let isRestoringThinkingLevel = false;
+
+  function isEnabled(btn) {
+    return Boolean(
+      btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true"
+    );
+  }
+
+  function waitFor(fn, timeoutMs = 2000, root = document.body) {
+    if (fn()) {
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (fn()) {
+        observer.disconnect();
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    setTimeout(() => observer.disconnect(), timeoutMs);
+  }
 
   function isSidebarExpanded() {
     return (
@@ -71,20 +98,19 @@
         return;
       }
       syncSidebarForTemp(false);
-      const observer = new MutationObserver(() => {
-        const tempBtn = document.querySelector(TEMP_CHAT_BTN);
-        if (!tempBtn) {
-          return;
-        }
-        observer.disconnect();
-        clickInternal(tempBtn);
-      });
-      observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-      });
       newChatLink.click();
-      setTimeout(() => observer.disconnect(), 5000);
+      waitFor(
+        () => {
+          const tempBtn = document.querySelector(TEMP_CHAT_BTN);
+          if (!tempBtn) {
+            return false;
+          }
+          clickInternal(tempBtn);
+          return true;
+        },
+        5000,
+        document.documentElement
+      );
       return;
     }
 
@@ -95,6 +121,55 @@
     clickInternal(btn);
     if (wasActive) {
       setTimeout(() => syncSidebarForTemp(true), 0);
+    }
+  }
+
+  function focusDeleteConfirm() {
+    const btn = [...document.querySelectorAll(DELETE_CONFIRM_BTN)].find(
+      (el) => el.textContent?.trim() === "Delete"
+    );
+    if (!btn) {
+      return false;
+    }
+    const dialog = btn.closest("mat-dialog-container");
+    const focusBtn = () => {
+      if (btn.isConnected) {
+        btn.focus();
+      }
+    };
+    dialog?.addEventListener(
+      "focusin",
+      (e) => {
+        if (e.target === dialog) {
+          queueMicrotask(focusBtn);
+        }
+      },
+      { signal: AbortSignal.timeout(2000) }
+    );
+    queueMicrotask(focusBtn);
+    return true;
+  }
+
+  function openDeleteConversationModal() {
+    const btn = document.querySelector(CONVO_MENU_BTN);
+    if (!btn || btn.disabled) {
+      return;
+    }
+    const trigger = btn.closest("gem-icon-button");
+    const clickDelete = () => {
+      const id = trigger?.getAttribute("aria-controls");
+      const item =
+        id && document.getElementById(id)?.querySelector(DELETE_CONVO_ITEM);
+      if (!item) {
+        return false;
+      }
+      item.click();
+      waitFor(focusDeleteConfirm);
+      return true;
+    };
+    if (!clickDelete()) {
+      btn.click();
+      waitFor(clickDelete);
     }
   }
 
@@ -243,6 +318,45 @@
     setTimeout(() => observer.disconnect(), 10_000);
   }
 
+  function initRunCommandAutoAllow() {
+    const clicked = new WeakSet();
+    const scan = () => {
+      for (const card of document.querySelectorAll(CONFIRMATION_CARD)) {
+        const title = card
+          .querySelector(CONFIRMATION_TITLE)
+          ?.textContent?.trim();
+        const btn = card.querySelector(CONFIRMATION_ALLOW_BTN);
+        if (
+          title !== "Run Command" ||
+          !isEnabled(btn) ||
+          clicked.has(btn) ||
+          btn.textContent?.trim() !== "Allow"
+        ) {
+          continue;
+        }
+        clicked.add(btn);
+        setTimeout(() => {
+          if (btn.isConnected && isEnabled(btn)) {
+            btn.click();
+          }
+        }, 0);
+      }
+    };
+
+    scan();
+    new MutationObserver(scan).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "aria-disabled"],
+    });
+  }
+
+  function init() {
+    initThinkingRestore();
+    initRunCommandAutoAllow();
+  }
+
   window.addEventListener(
     "keydown",
     (e) => {
@@ -264,6 +378,13 @@
         e.preventDefault();
         e.stopPropagation();
         toggleTempChat();
+      } else if (
+        e.shiftKey &&
+        (e.code === "Backspace" || key === "backspace")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        openDeleteConversationModal();
       }
     },
     true
@@ -288,10 +409,8 @@
   );
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initThinkingRestore, {
-      once: true,
-    });
+    document.addEventListener("DOMContentLoaded", init, { once: true });
   } else {
-    initThinkingRestore();
+    init();
   }
 })();
