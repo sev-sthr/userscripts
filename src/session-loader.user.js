@@ -23,10 +23,49 @@ const LIST_DOMAIN =
     ? HOST
     : HOST.split(".").slice(-2).join(".");
 const STORAGE_KEY = `site:${HOST.replace(/^www\./, "")}`;
+const SYNC_KEY = "__session_loader_rev__";
 
 let busy = false;
 let baseTitle = "";
 let titleTimer = 0;
+
+function newRev() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getTabRev() {
+  try {
+    return sessionStorage.getItem(SYNC_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function setTabRev(rev) {
+  try {
+    if (rev) {
+      sessionStorage.setItem(SYNC_KEY, rev);
+    } else {
+      sessionStorage.removeItem(SYNC_KEY);
+    }
+  } catch {
+    return;
+  }
+}
+
+async function readSnapshot() {
+  const raw = await GM.getValue(STORAGE_KEY);
+  if (Array.isArray(raw)) {
+    return { cookies: raw, rev: "" };
+  }
+  if (raw && Array.isArray(raw.cookies)) {
+    return {
+      cookies: raw.cookies,
+      rev: typeof raw.rev === "string" ? raw.rev : "",
+    };
+  }
+  return null;
+}
 
 function isSecure(c) {
   return Boolean(
@@ -121,18 +160,20 @@ async function saveCookies() {
     notify("No cookies");
     return;
   }
-  await GM.setValue(STORAGE_KEY, cookies);
+  const rev = newRev();
+  await GM.setValue(STORAGE_KEY, { cookies, rev });
+  setTabRev(rev);
   notify("Saved");
 }
 
 async function loadCookies() {
-  const saved = await GM.getValue(STORAGE_KEY);
-  if (!Array.isArray(saved) || saved.length === 0) {
+  const snapshot = await readSnapshot();
+  if (!snapshot || snapshot.cookies.length === 0) {
     notify("No saved cookies");
     return;
   }
   const now = Date.now() / 1000;
-  const valid = saved.filter((c) => !isExpired(c, now));
+  const valid = snapshot.cookies.filter((c) => !isExpired(c, now));
   if (valid.length === 0) {
     notify("Expired");
     return;
@@ -160,6 +201,11 @@ async function loadCookies() {
     notify("Failed");
     return;
   }
+  const rev = snapshot.rev || newRev();
+  if (!snapshot.rev) {
+    await GM.setValue(STORAGE_KEY, { cookies: valid, rev });
+  }
+  setTabRev(rev);
   notify("Loaded");
   setTimeout(() => {
     location.reload();
@@ -170,22 +216,29 @@ async function syncCookies() {
   if (busy) {
     return;
   }
-  const saved = await GM.getValue(STORAGE_KEY);
-  if (!Array.isArray(saved) || saved.length === 0) {
+  const tabRev = getTabRev();
+  if (!tabRev) {
+    return;
+  }
+  const snapshot = await readSnapshot();
+  if (!snapshot || snapshot.cookies.length === 0 || snapshot.rev !== tabRev) {
+    setTabRev("");
     return;
   }
   const current = await listSiteCookies();
   if (current.length === 0) {
+    setTabRev("");
     return;
   }
   const names = new Set(current.map((c) => c.name));
-  const required = saved.filter((c) => c.httpOnly);
-  const check = required.length > 0 ? required : saved;
-  if (
-    check.every((c) => names.has(c.name)) &&
-    JSON.stringify(current) !== JSON.stringify(saved)
-  ) {
-    await GM.setValue(STORAGE_KEY, current);
+  const required = snapshot.cookies.filter((c) => c.httpOnly);
+  const check = required.length > 0 ? required : snapshot.cookies;
+  if (!check.every((c) => names.has(c.name))) {
+    setTabRev("");
+    return;
+  }
+  if (JSON.stringify(current) !== JSON.stringify(snapshot.cookies)) {
+    await GM.setValue(STORAGE_KEY, { cookies: current, rev: tabRev });
   }
 }
 
