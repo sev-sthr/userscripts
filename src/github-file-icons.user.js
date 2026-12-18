@@ -306,9 +306,10 @@
 
   function clearInjected(svg) {
     svg.classList.remove("gh-file-icon-hidden");
-    const next = svg.nextElementSibling;
-    if (next?.classList.contains("gh-file-icon")) {
-      next.remove();
+    for (const el of svg.parentElement?.querySelectorAll(
+      ":scope > .gh-file-icon"
+    ) || []) {
+      el.remove();
     }
   }
 
@@ -339,7 +340,13 @@
         ? `svg|${icon.url}`
         : `font|${icon.char}|${icon.color}`;
     const next = svg.nextElementSibling;
-    if (next?.classList.contains("gh-file-icon") && next.dataset.sig === sig) {
+    const siblingCount =
+      svg.parentElement?.querySelectorAll(":scope > .gh-file-icon").length || 0;
+    if (
+      siblingCount === 1 &&
+      next?.classList.contains("gh-file-icon") &&
+      next.dataset.sig === sig
+    ) {
       svg.classList.add("gh-file-icon-hidden");
       return;
     }
@@ -383,8 +390,16 @@
       const name = col
         .querySelector(".react-directory-truncate")
         ?.textContent?.trim();
-      if (svg && kind && name && name !== "..") {
+      if (svg && kind && name) {
         applyIcon(svg, name, kind.isFolder, kind.isExpanded);
+      }
+    }
+    for (const svg of document.querySelectorAll(
+      'a[data-testid="up-tree"] svg.octicon'
+    )) {
+      const kind = classifyOcticon(svg);
+      if (kind) {
+        applyIcon(svg, "..", kind.isFolder, kind.isExpanded);
       }
     }
   }
@@ -472,6 +487,7 @@
       `font-family:"${FONT_FAMILY}";font-size:var(--gh-fi-size,16px);font-style:normal;font-weight:400;line-height:1;}` +
       `.gh-file-icon::before{content:attr(data-char);position:var(--gh-fi-pos,relative);left:var(--gh-fi-left,0px);top:var(--gh-fi-top,0px);}` +
       `.gh-file-icon-img{display:inline-block;object-fit:contain;}` +
+      `[data-testid="up-tree"] .gh-file-icon{margin-right:10px;}` +
       (CONFIG.monochrome
         ? `span.gh-file-icon{color:currentColor!important;}img.gh-file-icon{filter:grayscale(1);}`
         : "") +
