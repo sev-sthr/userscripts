@@ -778,13 +778,7 @@
     return [...new Set([...preferred, ...recent])];
   }
 
-  async function buildMusicMeta(mp, vd) {
-    if (!CONFIG.metadata) {
-      return {};
-    }
-    const pr = mp?.getPlayerResponse?.();
-    const videoId =
-      vd?.video_id || new URLSearchParams(location.search).get("v");
+  function readBarMeta(vd) {
     const barTitle = document
       .querySelector("ytmusic-player-bar .title")
       ?.textContent?.trim();
@@ -792,15 +786,40 @@
     const anchors = matchesBar
       ? [...document.querySelectorAll("ytmusic-player-bar .byline a")]
       : [];
+    const artistNames = anchors.flatMap((a) => {
+      if (!a.getAttribute("href")?.includes("channel/")) {
+        return [];
+      }
+      const name = a.textContent?.trim();
+      return name ? [name] : [];
+    });
+    const albumAnchor = anchors.find((a) =>
+      a.getAttribute("href")?.includes("browse/MPREb")
+    );
+    return {
+      album: albumAnchor?.textContent?.trim(),
+      artist: artistNames.join(", ") || anchors[0]?.textContent?.trim(),
+      matchesBar,
+    };
+  }
+
+  async function buildMusicMeta(mp, vd) {
+    if (!CONFIG.metadata) {
+      return {};
+    }
+    const pr = mp?.getPlayerResponse?.();
+    const videoId =
+      vd?.video_id || new URLSearchParams(location.search).get("v");
+    const bar = readBarMeta(vd);
     return compactEntries({
-      album: anchors[1]?.textContent?.trim(),
-      artist: anchors[0]?.textContent?.trim() || vd?.author,
+      album: bar.album,
+      artist: bar.artist || vd?.author,
       comment: videoId
         ? `https://music.youtube.com/watch?v=${videoId}`
         : undefined,
       date: parseUploadDate(pr),
       images: await fetchCover(pr),
-      lyrics: matchesBar ? fetchLyrics() : null,
+      lyrics: bar.matchesBar ? fetchLyrics() : null,
       title: vd?.title,
     });
   }
