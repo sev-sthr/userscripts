@@ -918,14 +918,60 @@
     );
   }
 
+  function pickSmallestVideoFormat(formats) {
+    return formats
+      .filter((f) => (f.mimeType || "").startsWith("video/"))
+      .toSorted(
+        (a, b) => Number(a.contentLength || 0) - Number(b.contentLength || 0)
+      )[0];
+  }
+
+  async function fetchMusicSabrAudio(mp, pr, videoId) {
+    const ustreamerConfig =
+      pr?.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig
+        ?.videoPlaybackUstreamerConfig;
+    if (!ustreamerConfig || !videoId) {
+      throw new Error("no audio url or SABR config");
+    }
+    const rawFormats =
+      pr.streamingData?.__origAdaptiveFormats ||
+      pr.streamingData?.adaptiveFormats ||
+      [];
+    const formats = rawFormats.map(buildSabrFormat);
+    const audioFormat = pickAudioFormat(formats);
+    const videoFormat = pickSmallestVideoFormat(formats);
+    if (!audioFormat) {
+      throw new Error("no suitable audio format");
+    }
+    const cleanFormats = formats.filter(
+      (f) => !f.mimeType?.startsWith("audio/") || isStandardAudio(f)
+    );
+    const totalBytes =
+      Number(audioFormat.contentLength || 0) +
+      Number(videoFormat?.contentLength || 0);
+    const { aChunks } = await fetchSabrStreams({
+      audioFormat,
+      cleanFormats,
+      mp,
+      pr,
+      totalBytes,
+      ustreamerConfig,
+      videoFormat: videoFormat || null,
+      videoId,
+    });
+    return concatBytes(aChunks);
+  }
+
   async function downloadMusicAudio(mp, mark = 0) {
     const pr = mp?.getPlayerResponse?.();
-    const ordered = collectMusicAudioUrls(pr, mark);
-    if (ordered.length === 0) {
-      throw new Error("no audio url");
-    }
-    const bytes = await tryFirst(ordered, fetchAudioBytes);
     const vd = mp?.getVideoData?.();
+    const videoId =
+      vd?.video_id || new URLSearchParams(location.search).get("v");
+    const ordered = collectMusicAudioUrls(pr, mark);
+    const bytes =
+      ordered.length > 0
+        ? await tryFirst(ordered, fetchAudioBytes)
+        : await fetchMusicSabrAudio(mp, pr, videoId);
     const meta = await buildMusicMeta(mp, vd);
     const muxed = await muxTaggedAudio(
       bytes,
@@ -1118,12 +1164,17 @@
           videoId,
           videoPlaybackUstreamerConfig: ustreamerConfig,
         });
-        const { audioStream, videoStream } = sabrStream.start({
+        const startOptions = {
           audioFormat,
-          enabledTrackTypes: EnabledTrackTypes.VIDEO_AND_AUDIO,
+          enabledTrackTypes: videoFormat
+            ? EnabledTrackTypes.VIDEO_AND_AUDIO
+            : EnabledTrackTypes.AUDIO_ONLY,
           isPostLiveDvr: false,
-          videoFormat,
-        });
+        };
+        if (videoFormat) {
+          startOptions.videoFormat = videoFormat;
+        }
+        const { audioStream, videoStream } = sabrStream.start(startOptions);
 
         const vChunks = [];
         const aChunks = [];
@@ -1137,14 +1188,13 @@
           );
         };
 
+        const readers = [readStream(audioStream, aChunks, onBytes)];
+        if (videoFormat) {
+          readers.push(readStream(videoStream, vChunks, onBytes));
+        }
+
         try {
-          await Promise.race([
-            Promise.all([
-              readStream(videoStream, vChunks, onBytes),
-              readStream(audioStream, aChunks, onBytes),
-            ]),
-            watchdog.promise,
-          ]);
+          await Promise.race([Promise.all(readers), watchdog.promise]);
         } finally {
           watchdog.stop();
         }
