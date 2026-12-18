@@ -427,14 +427,95 @@
     return matched.at(-1)?.url || null;
   }
 
-  function fetchLyrics() {
+  function readDomLyrics() {
+    const shelf = document.querySelector("ytmusic-description-shelf-renderer");
+    return shelf?.data?.description?.runs?.map((r) => r.text).join("") || null;
+  }
+
+  function formatLrcTime(msVal) {
+    const totalCs = Math.max(0, Math.round(Number(msVal) / 10));
+    const cs = totalCs % 100;
+    const totalSec = Math.floor(totalCs / 100);
+    const [mm, ss, cc] = [Math.floor(totalSec / 60), totalSec % 60, cs].map(
+      (n) => String(n).padStart(2, "0")
+    );
+    return `[${mm}:${ss}.${cc}]`;
+  }
+
+  function extractTimedLrc(browseJson) {
+    const lines =
+      browseJson?.contents?.elementRenderer?.newElement?.type?.componentType
+        ?.model?.timedLyricsModel?.lyricsData?.timedLyricsData;
+    if (!Array.isArray(lines) || lines.length === 0) {
+      return null;
+    }
+    const formatted = lines.flatMap((line) => {
+      const ms = line?.cueRange?.startTimeMilliseconds;
+      const text = line?.lyricLine;
+      return ms !== undefined && text !== undefined
+        ? [`${formatLrcTime(ms)}${text}`]
+        : [];
+    });
+    return formatted.length > 0 ? formatted.join("\n") : null;
+  }
+
+  function extractPlainLyrics(browseJson) {
+    const items = browseJson?.contents?.sectionListRenderer?.contents || [];
+    const shelf = items.find(
+      (c) => c.musicDescriptionShelfRenderer
+    )?.musicDescriptionShelfRenderer;
+    return shelf?.description?.runs?.map((r) => r.text).join("") || null;
+  }
+
+  async function postYtmJson(endpoint, payload, clientOverride = null) {
+    const context = clientOverride
+      ? { client: clientOverride }
+      : unsafeWindow.ytcfg?.data_?.INNERTUBE_CONTEXT || {
+          client: {
+            clientName: "WEB_REMIX",
+            clientVersion: "1.20250101.01.00",
+          },
+        };
+    const res = await fetch(`/youtubei/v1/${endpoint}?prettyPrint=false`, {
+      body: JSON.stringify({ ...payload, context }),
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    return res.ok ? res.json() : null;
+  }
+
+  async function fetchLyrics(videoId, useDom = false) {
     try {
-      const shelf = document.querySelector(
-        "ytmusic-description-shelf-renderer"
+      if (!videoId) {
+        return useDom ? readDomLyrics() : null;
+      }
+      const nextJson = await postYtmJson("next", { videoId });
+      const tabs =
+        nextJson?.contents?.singleColumnMusicWatchNextResultsRenderer
+          ?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
+      const browseId = tabs.find((t) =>
+        t?.tabRenderer?.endpoint?.browseEndpoint?.browseId?.startsWith("MPLYt")
+      )?.tabRenderer?.endpoint?.browseEndpoint?.browseId;
+      if (!browseId) {
+        return useDom ? readDomLyrics() : null;
+      }
+      const timedJson = await postYtmJson(
+        "browse",
+        { browseId },
+        { clientName: "ANDROID_MUSIC", clientVersion: "7.29.52" }
       );
-      const text =
-        shelf?.data?.description?.runs?.map((r) => r.text).join("") || "";
-      return text || null;
+      const lrc = extractTimedLrc(timedJson);
+      if (lrc) {
+        return lrc;
+      }
+      if (useDom) {
+        const domText = readDomLyrics();
+        if (domText) {
+          return domText;
+        }
+      }
+      return extractPlainLyrics(await postYtmJson("browse", { browseId }));
     } catch {
       return null;
     }
@@ -811,6 +892,10 @@
     const videoId =
       vd?.video_id || new URLSearchParams(location.search).get("v");
     const bar = readBarMeta(vd);
+    const [images, lyrics] = await Promise.all([
+      fetchCover(pr),
+      fetchLyrics(videoId, bar.matchesBar),
+    ]);
     return compactEntries({
       album: bar.album,
       artist: bar.artist || vd?.author,
@@ -818,8 +903,8 @@
         ? `https://music.youtube.com/watch?v=${videoId}`
         : undefined,
       date: parseUploadDate(pr),
-      images: await fetchCover(pr),
-      lyrics: bar.matchesBar ? fetchLyrics() : null,
+      images,
+      lyrics,
       title: vd?.title,
     });
   }
