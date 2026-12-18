@@ -1350,4 +1350,105 @@
     },
     true
   );
+
+  function consumeHandoffHash() {
+    if (location.host !== "music.youtube.com" || location.hash !== "#ytnd") {
+      return false;
+    }
+    history.replaceState(null, "", location.pathname + location.search);
+    return true;
+  }
+
+  async function waitForHandoffPlayer(videoId) {
+    return poll(
+      () => {
+        const mp = unsafeWindow.document.getElementById("movie_player");
+        if (!mp || typeof mp.getPlayerResponse !== "function") {
+          return null;
+        }
+        const pr = mp.getPlayerResponse();
+        return pr?.videoDetails?.videoId === videoId ? mp : null;
+      },
+      120,
+      250
+    );
+  }
+
+  async function waitForHandoffAudio(mp) {
+    let nudged = false;
+    const ready = await poll(
+      () => {
+        const pr = mp.getPlayerResponse?.();
+        if (
+          collectMusicAudioUrls(pr, 0).length > 0 ||
+          getLiveVideoplaybackUrl(pr)
+        ) {
+          return true;
+        }
+        if (!nudged) {
+          nudged = true;
+          mp.playVideo?.();
+        }
+        return false;
+      },
+      120,
+      250
+    );
+    mp.pauseVideo?.();
+    return ready;
+  }
+
+  async function executeHandoff(mp, wasMuted) {
+    const ready = await waitForHandoffAudio(mp);
+    if (!ready) {
+      return false;
+    }
+    const title =
+      mp.getVideoData?.()?.title ||
+      document.title.replace(TITLE_PROGRESS_RE, "");
+    progressStart(title);
+    try {
+      await downloadMusicAudio(mp, 0);
+      return true;
+    } finally {
+      progressDone();
+      mp.pauseVideo?.();
+      if (!wasMuted) {
+        mp.unMute?.();
+      }
+    }
+  }
+
+  async function runHandoffDownload() {
+    const videoId = new URLSearchParams(location.search).get("v");
+    if (!videoId || running) {
+      return;
+    }
+    const mp = await waitForHandoffPlayer(videoId);
+    if (!mp) {
+      return;
+    }
+
+    running = true;
+    const wasMuted = Boolean(mp.isMuted?.());
+    if (!wasMuted) {
+      mp.mute?.();
+    }
+    let ok = false;
+    try {
+      ok = await executeHandoff(mp, wasMuted);
+    } finally {
+      if (!ok && !wasMuted) {
+        mp.unMute?.();
+      }
+      running = false;
+    }
+    if (ok) {
+      window.close();
+    }
+  }
+
+  if (consumeHandoffHash()) {
+    runHandoffDownload().catch(() => null);
+  }
 })();
