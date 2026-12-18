@@ -157,7 +157,9 @@
     }
     const trigger = btn.closest("gem-icon-button");
     const clickDelete = () => {
-      const id = trigger?.getAttribute("aria-controls");
+      const id =
+        btn.getAttribute("aria-controls") ||
+        trigger?.getAttribute("aria-controls");
       const item =
         id && document.getElementById(id)?.querySelector(DELETE_CONVO_ITEM);
       if (!item) {
