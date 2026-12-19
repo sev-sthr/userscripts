@@ -52,13 +52,36 @@
     );
   }
 
+  const MAX_CACHED_VIDEOS = 20;
+  const origFormatsByVideo = new Map();
+
+  function rememberOrigFormats(videoId, formats) {
+    if (!videoId) {
+      return formats;
+    }
+    const prev = origFormatsByVideo.get(videoId);
+    if (prev && formats.length < prev.length) {
+      return prev;
+    }
+    origFormatsByVideo.delete(videoId);
+    origFormatsByVideo.set(videoId, formats);
+    if (origFormatsByVideo.size > MAX_CACHED_VIDEOS) {
+      origFormatsByVideo.delete(origFormatsByVideo.keys().next().value);
+    }
+    return formats;
+  }
+
   function patchResponse(data) {
     const formats = data?.streamingData?.adaptiveFormats;
     if (Array.isArray(formats)) {
+      const origFormats = rememberOrigFormats(
+        data.videoDetails?.videoId,
+        formats
+      );
       if (!Object.hasOwn(data.streamingData, "__origAdaptiveFormats")) {
         Object.defineProperty(data.streamingData, "__origAdaptiveFormats", {
           configurable: true,
-          value: formats,
+          value: origFormats,
         });
       }
       data.streamingData.adaptiveFormats = filterFormats(formats);
