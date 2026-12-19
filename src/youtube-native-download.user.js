@@ -86,6 +86,7 @@
     cs: "ces",
     uk: "ukr",
     he: "heb",
+    iw: "heb",
     el: "ell",
     hu: "hun",
     ro: "ron",
@@ -95,7 +96,7 @@
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const TITLE_PROGRESS_RE = /^\[\d+%\]\s*/;
   const TITLE_SUFFIX_RE = /\s*-\s*YouTube$/;
-  const INVALID_FILENAME_RE = /[\\/:*?"<>|]/g;
+  const INVALID_FILENAME_RE = /\s*(?:\/+|:)\s*/g;
   const QUALITY_RES_RE = /(\d+)p/;
   const SABR_STALL_MS = 60_000;
   const MAX_TRACKED_URLS = 200;
@@ -146,39 +147,20 @@
   }
 
   function getObservedEntries(tracked, predicate) {
-    const fallback = unsafeWindow.performance
+    if (tracked.length > 0) {
+      return tracked;
+    }
+    return unsafeWindow.performance
       .getEntriesByType("resource")
       .filter((entry) => predicate(entry.name))
       .map((entry) => ({ time: entry.startTime, url: entry.name }));
-    if (tracked.length === 0) {
-      return fallback;
-    }
-    const seen = new Set(tracked.map((entry) => entry.url));
-    const merged = [...tracked];
-    for (const entry of fallback) {
-      if (!seen.has(entry.url)) {
-        merged.push(entry);
-      }
-    }
-    return merged.toSorted((a, b) => a.time - b.time);
   }
 
   function injectMusicStyle() {
     const style = document.createElement("style");
     style.textContent =
       "ytmusic-menu-service-item-download-renderer .primary-entry-badge-icon { display: none !important; }";
-    const root = document.head || document.documentElement;
-    if (root) {
-      root.append(style);
-    } else {
-      document.addEventListener(
-        "DOMContentLoaded",
-        () => {
-          (document.head || document.documentElement)?.append(style);
-        },
-        { once: true }
-      );
-    }
+    (document.head || document.documentElement).append(style);
   }
 
   startResourceObserver();
@@ -202,20 +184,6 @@
       return step(attempt + 1);
     }
     return step(0);
-  }
-
-  async function tryFirst(items, fn) {
-    async function step(index, lastError) {
-      if (index >= items.length) {
-        throw lastError || new Error("no working candidate");
-      }
-      try {
-        return await fn(items[index]);
-      } catch (error) {
-        return step(index + 1, error);
-      }
-    }
-    return step(0, null);
   }
 
   async function retry(fn, maxAttempts, delayMs) {
@@ -396,12 +364,7 @@
   function getTimedtextUrls(videoId) {
     const urls = getObservedEntries(timedtextUrls, isTimedtextUrl)
       .map((entry) => entry.url)
-      .filter((url) => {
-        if (!videoId) {
-          return true;
-        }
-        return parseUrlParams(url)?.get("v") === videoId;
-      });
+      .filter((url) => parseUrlParams(url)?.get("v") === videoId);
     const withPot = urls.filter((url) => parseUrlParams(url)?.has("pot"));
     return withPot.length > 0 ? withPot : urls;
   }
@@ -413,11 +376,11 @@
 
   function getLiveVideoplaybackUrl(pr) {
     const { ei, id } = expectedStreamIdentity(pr);
+    if (!id && !ei) {
+      return null;
+    }
     const entries = getObservedEntries(playbackUrls, isVideoplaybackUrl);
     const matched = entries.filter(({ url }) => {
-      if (!id && !ei) {
-        return true;
-      }
       const params = parseUrlParams(url);
       return Boolean(
         params &&
@@ -425,11 +388,6 @@
       );
     });
     return matched.at(-1)?.url || null;
-  }
-
-  function readDomLyrics() {
-    const shelf = document.querySelector("ytmusic-description-shelf-renderer");
-    return shelf?.data?.description?.runs?.map((r) => r.text).join("") || null;
   }
 
   function formatLrcTime(msVal) {
@@ -459,23 +417,13 @@
     return formatted.length > 0 ? formatted.join("\n") : null;
   }
 
-  function extractPlainLyrics(browseJson) {
-    const items = browseJson?.contents?.sectionListRenderer?.contents || [];
-    const shelf = items.find(
-      (c) => c.musicDescriptionShelfRenderer
-    )?.musicDescriptionShelfRenderer;
-    return shelf?.description?.runs?.map((r) => r.text).join("") || null;
-  }
-
   async function postYtmJson(endpoint, payload, clientOverride = null) {
     const context = clientOverride
       ? { client: clientOverride }
-      : unsafeWindow.ytcfg?.data_?.INNERTUBE_CONTEXT || {
-          client: {
-            clientName: "WEB_REMIX",
-            clientVersion: "1.20250101.01.00",
-          },
-        };
+      : unsafeWindow.ytcfg?.data_?.INNERTUBE_CONTEXT;
+    if (!context) {
+      return null;
+    }
     const res = await fetch(`/youtubei/v1/${endpoint}?prettyPrint=false`, {
       body: JSON.stringify({ ...payload, context }),
       credentials: "include",
@@ -485,37 +433,28 @@
     return res.ok ? res.json() : null;
   }
 
-  async function fetchLyrics(videoId, useDom = false) {
+  async function fetchLyrics(videoId) {
     try {
-      if (!videoId) {
-        return useDom ? readDomLyrics() : null;
-      }
       const nextJson = await postYtmJson("next", { videoId });
       const tabs =
         nextJson?.contents?.singleColumnMusicWatchNextResultsRenderer
           ?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
-      const browseId = tabs.find((t) =>
-        t?.tabRenderer?.endpoint?.browseEndpoint?.browseId?.startsWith("MPLYt")
+      const browseId = tabs.find(
+        (t) =>
+          !t?.tabRenderer?.unselectable &&
+          t?.tabRenderer?.endpoint?.browseEndpoint?.browseId?.startsWith(
+            "MPLYt"
+          )
       )?.tabRenderer?.endpoint?.browseEndpoint?.browseId;
       if (!browseId) {
-        return useDom ? readDomLyrics() : null;
+        return null;
       }
       const timedJson = await postYtmJson(
         "browse",
         { browseId },
         { clientName: "ANDROID_MUSIC", clientVersion: "7.29.52" }
       );
-      const lrc = extractTimedLrc(timedJson);
-      if (lrc) {
-        return lrc;
-      }
-      if (useDom) {
-        const domText = readDomLyrics();
-        if (domText) {
-          return domText;
-        }
-      }
-      return extractPlainLyrics(await postYtmJson("browse", { browseId }));
+      return extractTimedLrc(timedJson);
     } catch {
       return null;
     }
@@ -589,13 +528,7 @@
       if (!url) {
         return null;
       }
-      let body = await (await fetch(url, { credentials: "include" })).text();
-      if (!body.startsWith("{")) {
-        const jsonUrl = url.includes("fmt=")
-          ? url.replace(/fmt=[^&]*/, "fmt=json3")
-          : `${url}&fmt=json3`;
-        body = await (await fetch(jsonUrl, { credentials: "include" })).text();
-      }
+      const body = await (await fetch(url, { credentials: "include" })).text();
       if (!body.startsWith("{")) {
         return null;
       }
@@ -666,20 +599,25 @@
     return next();
   }
 
-  async function muxMp4(videoBytes, audioBytes, captions, meta) {
+  function createMp4Output(meta) {
     const output = new Output({
       format: new Mp4OutputFormat({ fastStart: "in-memory" }),
       target: new BufferTarget(),
     });
+    if (meta && Object.keys(meta).length > 0) {
+      output.setMetadataTags(meta);
+    }
+    return output;
+  }
+
+  async function muxMp4(videoBytes, audioBytes, captions, meta) {
+    const output = createMp4Output(meta);
     const video = await setupTrack(videoBytes, "video", output, [MP4, WEBM]);
     const audio = await setupTrack(audioBytes, "audio", output, [MP4, WEBM]);
     let sub = null;
     if (captions?.cues?.length) {
       sub = new TextSubtitleSource("tx3g");
       output.addSubtitleTrack(sub, { languageCode: toIso6392(captions.lang) });
-    }
-    if (meta && Object.keys(meta).length > 0) {
-      output.setMetadataTags(meta);
     }
     await output.start();
     await pumpTrack(video.track, video.src, video.decoderConfig);
@@ -692,14 +630,8 @@
   }
 
   async function muxTaggedAudio(bytes, formats, meta) {
-    const output = new Output({
-      format: new Mp4OutputFormat({ fastStart: "in-memory" }),
-      target: new BufferTarget(),
-    });
+    const output = createMp4Output(meta);
     const audio = await setupTrack(bytes, "audio", output, formats);
-    if (meta && Object.keys(meta).length > 0) {
-      output.setMetadataTags(meta);
-    }
     await output.start();
     await pumpTrack(audio.track, audio.src, audio.decoderConfig);
     await output.finalize();
@@ -748,74 +680,6 @@
     }
   }
 
-  function unpackUmpMedia(raw) {
-    const chunks = [];
-    let pos = 0;
-
-    function readVarint() {
-      const b0 = raw[pos];
-      const len = b0 < 128 ? 1 : b0 < 192 ? 2 : b0 < 224 ? 3 : b0 < 240 ? 4 : 5;
-      if (pos + len > raw.length) {
-        return -1;
-      }
-      let value;
-      if (len === 1) {
-        value = b0;
-      } else if (len === 2) {
-        value = (b0 & 0x3f) + 64 * raw[pos + 1];
-      } else if (len === 3) {
-        value = (b0 & 0x1f) + 32 * (raw[pos + 1] + 256 * raw[pos + 2]);
-      } else if (len === 4) {
-        value =
-          (b0 & 0x0f) +
-          16 * (raw[pos + 1] + 256 * (raw[pos + 2] + 256 * raw[pos + 3]));
-      } else {
-        value =
-          raw[pos + 1] +
-          256 * (raw[pos + 2] + 256 * (raw[pos + 3] + 256 * raw[pos + 4]));
-      }
-      pos += len;
-      return value;
-    }
-
-    while (pos < raw.length) {
-      const type = readVarint();
-      const size = readVarint();
-      if (type < 0 || size < 0 || pos + size > raw.length) {
-        break;
-      }
-      if (type === 21 && size > 0) {
-        chunks.push(raw.subarray(pos + 1, pos + size));
-      }
-      pos += size;
-    }
-    return concatBytes(chunks);
-  }
-
-  async function fetchAudioBytes(urlStr) {
-    const url = new URL(urlStr);
-    const clen = Number(url.searchParams.get("clen"));
-    if (!clen) {
-      throw new Error("no content length");
-    }
-    url.searchParams.set("range", `0-${clen - 1}`);
-    const res = await fetch(url.toString(), { method: "GET" });
-    if (!res.ok) {
-      throw new Error(`audio fetch ${res.status}`);
-    }
-    const raw = new Uint8Array(await res.arrayBuffer());
-    const bytes =
-      url.searchParams.get("ump") === "1" ? unpackUmpMedia(raw) : raw;
-    if (bytes.byteLength !== clen) {
-      throw new Error(`unexpected audio size ${bytes.byteLength} != ${clen}`);
-    }
-    return bytes;
-  }
-
-  function urlMime(urlStr) {
-    return parseUrlParams(urlStr)?.get("mime") || null;
-  }
-
   function parseUploadDate(pr) {
     const mf =
       pr?.microformat?.playerMicroformatRenderer ||
@@ -826,37 +690,6 @@
     }
     const date = new Date(dateStr);
     return Number.isNaN(date.getTime()) ? undefined : date;
-  }
-
-  function collectMusicAudioUrls(pr, mark) {
-    const expectedClens = new Set(
-      (pr?.streamingData?.adaptiveFormats || [])
-        .map((f) => String(f.contentLength || ""))
-        .filter(Boolean)
-    );
-    const candidates = getObservedEntries(playbackUrls, isVideoplaybackUrl)
-      .filter((entry) => entry.time >= mark)
-      .map((entry) => entry.url)
-      .filter((url) => {
-        const mime = urlMime(url);
-        return mime === "audio/webm" || mime === "audio/mp4";
-      });
-    const matchedClen =
-      expectedClens.size > 0
-        ? candidates.filter((url) =>
-            expectedClens.has(parseUrlParams(url)?.get("clen") || "")
-          )
-        : [];
-    const recent = (
-      matchedClen.length > 0 ? matchedClen : candidates
-    ).toReversed();
-    const preferredMime = { aac: "audio/mp4", opus: "audio/webm" }[
-      CONFIG.audioCodec
-    ];
-    const preferred = preferredMime
-      ? recent.filter((u) => urlMime(u) === preferredMime)
-      : [];
-    return [...new Set([...preferred, ...recent])];
   }
 
   function readBarMeta(vd) {
@@ -880,28 +713,23 @@
     return {
       album: albumAnchor?.textContent?.trim(),
       artist: artistNames.join(", ") || anchors[0]?.textContent?.trim(),
-      matchesBar,
     };
   }
 
-  async function buildMusicMeta(mp, vd) {
+  async function buildMusicMeta(mp, vd, videoId) {
     if (!CONFIG.metadata) {
       return {};
     }
     const pr = mp?.getPlayerResponse?.();
-    const videoId =
-      vd?.video_id || new URLSearchParams(location.search).get("v");
     const bar = readBarMeta(vd);
     const [images, lyrics] = await Promise.all([
       fetchCover(pr),
-      fetchLyrics(videoId, bar.matchesBar),
+      fetchLyrics(videoId),
     ]);
     return compactEntries({
       album: bar.album,
       artist: bar.artist || vd?.author,
-      comment: videoId
-        ? `https://music.youtube.com/watch?v=${videoId}`
-        : undefined,
+      comment: `https://music.youtube.com/watch?v=${videoId}`,
       date: parseUploadDate(pr),
       images,
       lyrics,
@@ -918,20 +746,12 @@
     );
   }
 
-  function pickSmallestVideoFormat(formats) {
-    return formats
-      .filter((f) => (f.mimeType || "").startsWith("video/"))
-      .toSorted(
-        (a, b) => Number(a.contentLength || 0) - Number(b.contentLength || 0)
-      )[0];
-  }
-
   async function fetchMusicSabrAudio(mp, pr, videoId) {
     const ustreamerConfig =
       pr?.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig
         ?.videoPlaybackUstreamerConfig;
-    if (!ustreamerConfig || !videoId) {
-      throw new Error("no audio url or SABR config");
+    if (!ustreamerConfig) {
+      throw new Error("no SABR streaming data");
     }
     const rawFormats =
       pr.streamingData?.__origAdaptiveFormats ||
@@ -939,40 +759,30 @@
       [];
     const formats = rawFormats.map(buildSabrFormat);
     const audioFormat = pickAudioFormat(formats);
-    const videoFormat = pickSmallestVideoFormat(formats);
     if (!audioFormat) {
       throw new Error("no suitable audio format");
     }
     const cleanFormats = formats.filter(
       (f) => !f.mimeType?.startsWith("audio/") || isStandardAudio(f)
     );
-    const totalBytes =
-      Number(audioFormat.contentLength || 0) +
-      Number(videoFormat?.contentLength || 0);
     const { aChunks } = await fetchSabrStreams({
       audioFormat,
       cleanFormats,
       mp,
       pr,
-      totalBytes,
+      totalBytes: Number(audioFormat.contentLength || 0),
       ustreamerConfig,
-      videoFormat: videoFormat || null,
+      videoFormat: null,
       videoId,
     });
     return concatBytes(aChunks);
   }
 
-  async function downloadMusicAudio(mp, mark = 0) {
+  async function downloadMusicAudio(mp, videoId) {
     const pr = mp?.getPlayerResponse?.();
     const vd = mp?.getVideoData?.();
-    const videoId =
-      vd?.video_id || new URLSearchParams(location.search).get("v");
-    const ordered = collectMusicAudioUrls(pr, mark);
-    const bytes =
-      ordered.length > 0
-        ? await tryFirst(ordered, fetchAudioBytes)
-        : await fetchMusicSabrAudio(mp, pr, videoId);
-    const meta = await buildMusicMeta(mp, vd);
+    const bytes = await fetchMusicSabrAudio(mp, pr, videoId);
+    const meta = await buildMusicMeta(mp, vd, videoId);
     const muxed = await muxTaggedAudio(
       bytes,
       isWebmBytes(bytes) ? [WEBM] : [MP4],
@@ -981,9 +791,9 @@
     progress(100);
     const origTitle =
       vd?.title || document.title.replace(TITLE_PROGRESS_RE, "");
-    const safeTitle = (meta.title || origTitle || "audio")
-      .replaceAll(INVALID_FILENAME_RE, "_")
-      .trim();
+    const safeTitle =
+      (meta.title || origTitle).replaceAll(INVALID_FILENAME_RE, " - ").trim() ||
+      "audio";
     await saveBlob(
       new Blob([muxed], { type: "audio/mp4" }),
       `${safeTitle}.m4a`
@@ -1013,7 +823,7 @@
       typeof mp.loadVideoById !== "function" ||
       getPlayerVideoId(mp) === videoId
     ) {
-      return 0;
+      return;
     }
     const mark = unsafeWindow.performance.now();
     const wasMuted = Boolean(mp.isMuted?.());
@@ -1035,7 +845,6 @@
       if (!ready) {
         throw new Error(`player did not switch to ${videoId}`);
       }
-      return mark;
     } finally {
       try {
         mp.pauseVideo?.();
@@ -1212,9 +1021,7 @@
     const vd = pr.videoDetails;
     return compactEntries({
       artist: vd?.author,
-      comment: videoId
-        ? `https://www.youtube.com/watch?v=${videoId}`
-        : undefined,
+      comment: `https://www.youtube.com/watch?v=${videoId}`,
       date: parseUploadDate(pr),
       description: vd?.shortDescription,
       title: vd?.title || origTitle,
@@ -1270,7 +1077,7 @@
     const baseName =
       pr.videoDetails?.title || origTitle.replace(TITLE_SUFFIX_RE, "");
     const safeTitle =
-      baseName.replaceAll(INVALID_FILENAME_RE, "_").trim() || "video";
+      baseName.replaceAll(INVALID_FILENAME_RE, " - ").trim() || "video";
     await saveBlob(
       new Blob([muxed], { type: "video/mp4" }),
       `${safeTitle}.mp4`
@@ -1294,10 +1101,12 @@
     const origTitle = document.title.replace(TITLE_PROGRESS_RE, "");
     progressStart(origTitle);
     try {
-      const mark = targetVideoId ? await switchPlayerTo(mp, targetVideoId) : 0;
+      if (targetVideoId) {
+        await switchPlayerTo(mp, targetVideoId);
+      }
       const videoId = getPlayerVideoId(mp) || target;
       if (location.host === "music.youtube.com") {
-        await downloadMusicAudio(mp, mark);
+        await downloadMusicAudio(mp, videoId);
       } else {
         await downloadYoutubeVideo(mp, videoId, origTitle);
       }
@@ -1308,27 +1117,21 @@
   }
 
   function resolveDownloadTarget(btn) {
-    if (btn.data?.serviceEndpoint?.offlinePlaylistEndpoint) {
-      return null;
-    }
     const isMenuItem = btn.tagName.toLowerCase().includes("menu-service-item");
     const menuVideoId = menuTargetVideoId(btn);
     if (isMenuItem && !menuVideoId) {
       return null;
     }
-    const mp = unsafeWindow.document.getElementById("movie_player");
-    const pageVideoId =
-      getPlayerVideoId(mp) || new URLSearchParams(location.search).get("v");
     if (location.host === "www.youtube.com") {
+      const mp = unsafeWindow.document.getElementById("movie_player");
+      const pageVideoId =
+        getPlayerVideoId(mp) || new URLSearchParams(location.search).get("v");
       if (!mp || !pageVideoId || (menuVideoId && menuVideoId !== pageVideoId)) {
         return null;
       }
       return { targetVideoId: undefined };
     }
-    if (!menuVideoId && !pageVideoId) {
-      return null;
-    }
-    return { targetVideoId: menuVideoId || undefined };
+    return { targetVideoId: menuVideoId };
   }
 
   document.addEventListener(
@@ -1378,11 +1181,7 @@
     let nudged = false;
     const ready = await poll(
       () => {
-        const pr = mp.getPlayerResponse?.();
-        if (
-          collectMusicAudioUrls(pr, 0).length > 0 ||
-          getLiveVideoplaybackUrl(pr)
-        ) {
+        if (getLiveVideoplaybackUrl(mp.getPlayerResponse?.())) {
           return true;
         }
         if (!nudged) {
@@ -1398,7 +1197,7 @@
     return ready;
   }
 
-  async function executeHandoff(mp, wasMuted) {
+  async function executeHandoff(mp, videoId) {
     const ready = await waitForHandoffAudio(mp);
     if (!ready) {
       return false;
@@ -1408,14 +1207,10 @@
       document.title.replace(TITLE_PROGRESS_RE, "");
     progressStart(title);
     try {
-      await downloadMusicAudio(mp, 0);
+      await downloadMusicAudio(mp, videoId);
       return true;
     } finally {
       progressDone();
-      mp.pauseVideo?.();
-      if (!wasMuted) {
-        mp.unMute?.();
-      }
     }
   }
 
@@ -1436,9 +1231,10 @@
     }
     let ok = false;
     try {
-      ok = await executeHandoff(mp, wasMuted);
+      ok = await executeHandoff(mp, videoId);
     } finally {
-      if (!ok && !wasMuted) {
+      mp.pauseVideo?.();
+      if (!wasMuted) {
         mp.unMute?.();
       }
       running = false;
